@@ -1,0 +1,23 @@
+{
+  "name": "ema-apphub-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Servidor MCP de EMA AppHub: permite a una IA subir y desplegar aplicaciones con la cuenta de cada usuario",
+  "type": "module",
+  "bin": {
+    "ema-apphub-mcp": "server.mjs"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "start:http": "node server.mjs --http",
+    "check": "node --check server.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "adm-zip": "^0.6.1",
+    "zod": "^4.6.7"
+  }
+}

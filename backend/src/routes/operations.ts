@@ -17,6 +17,7 @@ import {
 } from '../services/core';
 import { enqueueDeploy, lifecycle, teardown } from '../services/deploy';
 import { promotionError } from '../services/promote';
+import { assertMemoryQuota } from '../services/quotas';
 import * as dk from '../services/docker';
 import { checkEnv } from '../services/monitor';
 import { generateCompose } from '../services/compose';
@@ -88,6 +89,8 @@ for (const action of ['start', 'stop', 'restart', 'recreate'] as const) {
   r.post(`/applications/:id/${action}`, requirePerm('apps.operate'), ah(async (req, res) => {
     const { app, env } = await ctx(req);
     if (env.name === 'production' && action !== 'restart') assertDeployPerm(req.user, 'production');
+    // Volver a poner en marcha un ambiente detenido cuenta para la cuota de memoria del autor de la app
+    if ((action === 'start' || action === 'recreate') && env.status !== 'running') await assertMemoryQuota(app.author_id, env.id, env.memory_limit_mb);
     try {
       await lifecycle(app, env, action);
       await audit(req, { action, entityType: 'environment', entityId: env.id, app, details: { environment: env.name } });
@@ -169,6 +172,7 @@ r.post('/applications/:id/environments', requirePerm('apps.edit'), ah(async (req
   const b = parse(ENV_UPDATE.extend({ name: ENV_NAME, copyVariablesFrom: ENV_NAME.optional() }), req.body);
   if (await one(`SELECT 1 FROM application_environments WHERE application_id=$1 AND name=$2`, [app.id, b.name])) throw conflict('El ambiente ya existe');
   b.volumes?.forEach(validateVolume);
+  if (b.memoryLimitMb) await assertMemoryQuota(app.author_id, null, b.memoryLimitMb);
   const env = await createEnvironment(app, {
     name: b.name, externalPort: b.externalPort === undefined ? await nextFreePort() : b.externalPort, internalPort: b.internalPort,
     domain: b.domain, httpsEnabled: b.httpsEnabled, pathPrefix: b.pathPrefix, volumes: b.volumes, memoryLimitMb: b.memoryLimitMb, cpuLimit: b.cpuLimit,
@@ -199,6 +203,10 @@ r.put('/applications/:id/environments/:name', requirePerm('apps.edit'), ah(async
   const finalDomain = b.domain === undefined ? env.domain : b.domain || null;
   const finalPath = pathPrefix === undefined ? env.path_prefix : pathPrefix;
   if (!finalPath && !finalDomain) throw badRequest('La ruta es obligatoria (ej. /holaema)');
+  // Cuota de memoria: un ambiente en ejecución debe tener límite y la suma no puede superar la cuota del autor de la app
+  if (b.memoryLimitMb !== undefined) {
+    await assertMemoryQuota(app.author_id, env.id, b.memoryLimitMb, b.memoryLimitMb !== null || ['running', 'deploying'].includes(env.status));
+  }
   if (b.isDefault) await q(`UPDATE application_environments SET is_default=false WHERE application_id=$1`, [app.id]);
   const map: Record<string, unknown> = {
     external_port: b.externalPort, internal_port: b.internalPort, domain: b.domain === undefined ? undefined : b.domain?.toLowerCase() || null,

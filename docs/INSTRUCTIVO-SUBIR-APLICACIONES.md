@@ -51,6 +51,10 @@ app.listen(process.env.PORT || 3000, '0.0.0.0');
 
 **¿Qué aplicaciones ve cada uno?** Super Admin y Administrador ven todas. Desarrollador y Consulta ven **sólo las aplicaciones que tienen asignadas** (las demás no les aparecen en ningún lado), salvo que en *Usuarios* tengan marcado **"Todas las aplicaciones"**. Quien crea una aplicación queda asignado automáticamente. Las asignaciones se hacen desde *Usuarios* (Super Admin) o desde la pestaña *Accesos* de cada aplicación (Super Admin y Administrador). El rol sigue diciendo qué puede hacer en esas aplicaciones. **Usuario** ve **sólo las aplicaciones que creó él mismo** (también las que clonó); no se le pueden asignar otras ni marcar "Todas". Puede eliminar sus propias aplicaciones.
 
+**Cuotas.** Un administrador puede limitar, por usuario, cuántas aplicaciones crea, cuánto disco ocupan (código de las versiones + backups) y cuánta memoria suman sus ambientes en ejecución. Si tiene cuota, la ve en el Dashboard ("Mi cuota"); al alcanzarla, AppHub rechaza la operación y explica cuál se superó.
+
+**Subir con una IA.** Cada usuario tiene un conector MCP propio (*Configuración → Mi conector MCP*): se pega esa dirección en la IA (en Claude: *Configuración → Conectores → Agregar conector personalizado*) y la IA puede subir y desplegar aplicaciones con sus mismos permisos. La dirección es una llave personal: no compartirla; si se filtró, *Generar una dirección nueva*.
+
 ---
 
 ## 3. Crear una aplicación nueva

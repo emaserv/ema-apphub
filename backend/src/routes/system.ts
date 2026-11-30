@@ -13,6 +13,7 @@ import { cleanupAllImages } from '../services/cleanup';
 import { assertPortFree, getApp, getEnv, nextFreePort } from '../services/core';
 import * as dk from '../services/docker';
 import { hostMetrics } from '../services/monitor';
+import { defaultQuotas, saveDefaultQuotas } from '../services/quotas';
 
 export const system = Router();
 export const webhooks = Router();
@@ -63,6 +64,21 @@ system.get('/system/info', requirePerm('apps.view'), (_req, res) => {
     maxUploadMb: config.maxUploadMb, terminalEnabled: config.terminalEnabled,
   });
 });
+
+// ───────── cuotas por defecto ─────────
+
+const QUOTA = z.object({
+  maxApps: z.number().int().min(0).nullable(), maxDiskMb: z.number().int().min(0).nullable(), maxMemoryMb: z.number().int().min(0).nullable(),
+});
+
+system.get('/system/settings/quotas', requirePerm('apps.view'), ah(async (_req, res) => res.json(await defaultQuotas())));
+
+system.put('/system/settings/quotas', requirePerm('settings.manage'), ah(async (req, res) => {
+  const b = parse(QUOTA, req.body);
+  await saveDefaultQuotas(b);
+  await audit(req, { action: 'settings_quotas', entityType: 'settings', details: b });
+  res.json(b);
+}));
 
 system.get('/system/ports/check', requirePerm('apps.view'), ah(async (req, res) => {
   const port = Number(req.query.port);

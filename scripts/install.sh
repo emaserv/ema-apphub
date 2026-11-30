@@ -15,6 +15,7 @@ if [ ! -f .env ]; then
   sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(openssl rand -hex 24)|" .env
   sed -i "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 32)|" .env
   sed -i "s|^MASTER_KEY=.*|MASTER_KEY=$(openssl rand -hex 32)|" .env
+  sed -i "s|^MCP_INTERNAL_KEY=.*|MCP_INTERNAL_KEY=$(openssl rand -hex 32)|" .env
   ADMIN_PW="Ema$(openssl rand -hex 6)"
   sed -i "s|^ADMIN_PASSWORD=.*|ADMIN_PASSWORD=${ADMIN_PW}|" .env
   # || true: si "hostname -I" no existe en la distribución, sigue con el valor de ejemplo en vez de cortar en silencio
