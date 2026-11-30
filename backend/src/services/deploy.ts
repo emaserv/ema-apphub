@@ -237,7 +237,17 @@ async function waitHealthy(app: AppRow, env: EnvRow, log: DeployLog) {
     }
     await sleep(3000);
   }
-  throw new Error(`Health check falló tras ${config.deployHealthWaitSec}s: ${last}`);
+  throw new Error(`Health check falló tras ${config.deployHealthWaitSec}s: ${last}${await portHint(app, env, name, last)}`);
+}
+
+/** Si nadie respondió en el puerto interno, dice en qué puerto se probó y en cuál dice escuchar la imagen. */
+async function portHint(app: AppRow, env: EnvRow, container: string, error: string): Promise<string> {
+  if (!/ECONNREFUSED/.test(error)) return '';
+  const port = Number(env.internal_port || app.internal_port);
+  const st = await dk.containerState(container).catch(() => null);
+  const others = (st?.declaredPorts ?? []).filter((p) => p !== port);
+  return `\nNadie responde en el puerto ${port} del contenedor${others.length ? ` (la imagen indica ${others.join(', ')})` : ''}.`
+    + ' Revise el "Puerto interno" de la aplicación (pestaña Avanzado) o del ambiente: debe ser el puerto en el que escucha la app.';
 }
 
 async function runDeployment(depId: string, r: DeployRequest) {
