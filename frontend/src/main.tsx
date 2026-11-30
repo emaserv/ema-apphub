@@ -27,6 +27,14 @@ import UsersPage from './pages/UsersPage';
 import AuditPage from './pages/AuditPage';
 import SettingsPage from './pages/SettingsPage';
 
+// La rueda del mouse no cambia los campos numéricos (puertos, cuotas, límites…): si el campo tiene el foco
+// se le quita antes de que el navegador modifique el valor, y la página se desplaza normalmente.
+// Sin esto, bajar por un formulario con el puntero sobre "Puerto interno" lo cambiaba sin que se note (3000 → 2997).
+document.addEventListener('wheel', (e) => {
+  const t = e.target;
+  if (t instanceof HTMLInputElement && t.type === 'number' && document.activeElement === t) t.blur();
+}, { passive: true });
+
 function Protected() {
   const { me, loading } = useAuth();
   if (loading) return <Spinner />;

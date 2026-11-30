@@ -41,6 +41,16 @@ export default function NewApplication() {
   const [healthPath, setHealthPath] = useState('/');
   const [buildConfig, setBuildConfig] = useState<any>({});
   const [dockerfile, setDockerfile] = useState('');
+  // Puerto detectado en el proyecto (EXPOSE del Dockerfile o el código): si el cargado no coincide, se avisa
+  const detectedPort: number | undefined = analysis?.detection?.internalPort;
+  const portMismatch = !!detectedPort && internalPort !== detectedPort;
+  const portWarning = portMismatch && (
+    <div className="alert warn small">
+      El proyecto indica que la app escucha en el puerto <b>{detectedPort}</b> y el puerto interno cargado es <b>{internalPort || '—'}</b>.
+      Si la app no escucha en ese puerto, el deploy falla («Health check… ECONNREFUSED») y la página muestra «Bad Gateway».{' '}
+      <button type="button" className="btn sm outline" onClick={() => setInternalPort(detectedPort!)}>Usar {detectedPort}</button>
+    </div>
+  );
 
   // paso 3
   const [envName, setEnvName] = useState('production');
@@ -287,6 +297,7 @@ export default function NewApplication() {
                 <input className="input mono" value={buildConfig.testCommand ?? ''} onChange={(e) => setBuildConfig({ ...buildConfig, testCommand: e.target.value })} placeholder="npm test" />
               </Field>
             </div>
+            {portWarning}
             <div className="row">
               <Switch checked={!!buildConfig.runTests} onChange={(v) => setBuildConfig({ ...buildConfig, runTests: v })} label="Ejecutar tests en cada deploy" />
               <button className="btn sm outline right" disabled={method === 'empty'} onClick={() => regenerate()}><RefreshCw size={14} />Regenerar Dockerfile para {techs.find((t) => t.id === technology)?.label ?? technology}</button>
@@ -356,7 +367,9 @@ export default function NewApplication() {
               <div><span className="muted">Ambiente</span><div>{ENV_LABEL[envName]}</div></div>
               <div><span className="muted">Acceso</span><div>{pathPrefix ? `Ruta /${pathPrefix.replace(/^\/+|\/+$/g, '')}/` : domain ? `${https ? 'https' : 'http'}://${domain}` : externalPort ? `Puerto ${externalPort} → ${internalPort}` : 'Interno'}</div></div>
               <div><span className="muted">Variables / volúmenes</span><div>{vars.filter((v) => v.key).length} / {volumes.length}</div></div>
+              <div><span className="muted">Puerto interno</span><div>{internalPort}</div></div>
             </div>
+            {portWarning}
             {method !== 'empty' && <Switch checked={deploy && canDeployEnv} disabled={!canDeployEnv} onChange={setDeploy} label={<b>Construir imagen y desplegar ahora</b>} />}
             {!canDeployEnv && <span className="muted small">Su rol no puede desplegar en {ENV_LABEL[envName]}; la aplicación quedará registrada para que un administrador la despliegue.</span>}
           </div>

@@ -117,6 +117,11 @@ export async function containerState(name: string) {
       state: info.State.Status, running: info.State.Running, startedAt: info.State.StartedAt,
       restartCount: info.RestartCount, health: info.State.Health?.Status ?? null,
       exitCode: info.State.ExitCode, error: info.State.Error || null,
+      // Puertos en los que la imagen dice escuchar: EXPOSE del Dockerfile y la variable PORT (sirven para explicar un health check fallido)
+      declaredPorts: [...new Set([
+        ...Object.keys(info.Config.ExposedPorts ?? {}).map((p) => Number(p.split('/')[0])),
+        ...(info.Config.Env ?? []).filter((e: string) => e.startsWith('PORT=')).map((e: string) => Number(e.slice(5))),
+      ].filter((p) => Number.isInteger(p) && p > 0))],
     };
   } catch {
     return null;
