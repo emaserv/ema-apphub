@@ -46,6 +46,8 @@ sudo nano /opt/ema-apphub/.env
 | `TERMINAL_ENABLED` | `true` o `false` según se quiera permitir la terminal web | igual |
 | `DEFAULT_MEMORY_LIMIT_MB` | memoria máxima de cada ambiente nuevo (`512`); subirla si las apps suelen necesitar más | igual |
 | `DISK_ALERT_PERCENT` | % de uso del disco de `DATA_DIR` a partir del cual avisa (`85`) | igual |
+| `MCP_INTERNAL_KEY` | ya viene generada: habilita el conector MCP por usuario (dejarla vacía lo deshabilita) | igual |
+| `MCP_PUBLIC_URL` | vacío (usa `APPS_PATH_BASE_URL`); debe ser la dirección https con la que una IA llega a AppHub | vacío: los conectores sólo sirven dentro de la red |
 
 > **Disco:** las imágenes Docker se guardan en `/var/lib/docker` y los datos de AppHub en `DATA_DIR`. El aviso de disco mide el disco de
 > `DATA_DIR`; si `/var/lib/docker` está en otro disco, controlarlo por fuera. La limpieza automática de imágenes viejas funciona igual.
@@ -80,13 +82,14 @@ La segunda ejecución construye las imágenes (puede tardar 5–10 minutos la pr
 
 Marcar cada punto. Si alguno falla, ver la sección 6.
 
-- [ ] `docker compose ps` muestra `traefik`, `platform-db`, `backend` y `frontend` en estado `running` (`platform-db` además `healthy`).
+- [ ] `docker compose ps` muestra `traefik`, `platform-db`, `backend`, `mcp` y `frontend` en estado `running` (`platform-db` además `healthy`).
 - [ ] Se abre la interfaz (opción A: `https://apphub.emaservicios.com.ar` con candado válido; opción B: `http://IP:8080`).
 - [ ] Ingreso con `admin` y la contraseña inicial; pide cambiarla y el cambio funciona.
 - [ ] **App de prueba**: *Nueva aplicación* → subir un ZIP chico (ej. una página HTML o la app "Hola EMA") → deploy en **Desarrollo** → queda *Running* y responde en su URL.
 - [ ] **Escaneo de vulnerabilidades**: en el log de ese deploy aparece el paso de escaneo con Trivy y un resumen (cantidad de críticas / altas). Si dice que Trivy no pudo correr, revisar la salida a internet (sección 1).
 - [ ] **Bloqueo en Producción**: hacer deploy de la misma app en **Producción**. Si no tiene vulnerabilidades críticas, debe pasar. *(Este punto no se pudo probar de punta a punta en la PC de desarrollo; es importante confirmarlo acá.)*
 - [ ] **Avisos**: simular una caída con `docker kill ema-<app>-development` (con `docker stop` AppHub la toma como detenida a propósito y no avisa); en 1–2 minutos aparece el aviso de "app caída" en la campanita. Al iniciarla desde AppHub (*Iniciar*), aparece "recuperada".
+- [ ] **Conector MCP**: *Usuarios* → *Nuevo usuario* → al guardar aparece la dirección de su conector. `curl <AppHub>/mcp/health` responde `{"ok":true,"porUsuario":true}`. Agregar la dirección en una IA y pedirle "probá la conexión con AppHub": debe responder con el nombre de ese usuario.
 - [ ] **Backup de una app**: desde la app → pestaña *Backups* → *Completo* → aparece en el historial y se puede descargar.
 - [ ] **Reinicio del servidor**: `sudo reboot`; al volver, la plataforma y la app de prueba arrancan solas.
 - [ ] Borrar la app de prueba (o dejarla en Desarrollo, a criterio).

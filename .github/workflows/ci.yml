@@ -1,5 +1,5 @@
 # CI de EMA AppHub: en cada PR a master (y en cada push a master) verifica que
-# backend y frontend compilen, pasen el chequeo de tipos y los tests.
+# backend y frontend compilen, pasen el chequeo de tipos y los tests, y que el servidor MCP instale y cargue.
 name: CI
 
 on:
@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 env:
-  # Misma versión que usan backend/Dockerfile y frontend/Dockerfile: cambiarlas juntas
+  # Misma versión que usan backend/Dockerfile, frontend/Dockerfile y mcp/Dockerfile: cambiarlas juntas
   NODE_VERSION: '24'
 
 jobs:
@@ -52,6 +52,23 @@ jobs:
         env:
           TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/apphub_test
       - run: npm run build
+
+  mcp:
+    name: Servidor MCP (dependencias, sintaxis)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: mcp
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: mcp/package-lock.json
+      - run: npm ci
+      - run: npm run check
 
   frontend:
     name: Frontend (tipos, build)

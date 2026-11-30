@@ -35,10 +35,10 @@ export async function stop() {
 
 /**
  * Llama a la API. Con `session` manda la cookie y, si el método modifica datos, el token CSRF
- * (`csrf: false` lo omite y `csrf: 'otro'` manda uno distinto, para probar la protección).
+ * (`csrf: false` lo omite y `csrf: 'otro'` manda uno distinto, para probar la protección). `headers` agrega encabezados sueltos.
  */
-export async function api(method: string, path: string, opts: { body?: unknown; session?: Session; csrf?: string | false; token?: string } = {}) {
-  const headers: Record<string, string> = {};
+export async function api(method: string, path: string, opts: { body?: unknown; session?: Session; csrf?: string | false; token?: string; headers?: Record<string, string> } = {}) {
+  const headers: Record<string, string> = { ...opts.headers };
   if (opts.body !== undefined) headers['content-type'] = 'application/json';
   if (opts.token) headers.authorization = `Bearer ${opts.token}`;
   if (opts.session) {

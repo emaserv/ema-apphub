@@ -92,6 +92,8 @@ services:
       IMAGE_KEEP_VERSIONS: ${IMAGE_KEEP_VERSIONS:-5}
       DISK_ALERT_PERCENT: ${DISK_ALERT_PERCENT:-85}
       DEFAULT_MEMORY_LIMIT_MB: ${DEFAULT_MEMORY_LIMIT_MB:-512}
+      MCP_INTERNAL_KEY: ${MCP_INTERNAL_KEY:-}
+      MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:-}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@emaservicios.com.ar}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Defina ADMIN_PASSWORD en .env}
@@ -100,6 +102,27 @@ services:
       # Misma ruta dentro y fuera: los bind mounts y builds de las apps usan rutas del host
       - ${DATA_DIR:-/opt/ema-apphub/data}:${DATA_DIR:-/opt/ema-apphub/data}
     networks: [internal, ema_apps]
+
+  # ───────── Servidor MCP: conector por usuario para que una IA suba y despliegue aplicaciones ─────────
+  #   Cada usuario tiene su dirección <AppHub>/mcp/<token> (se crea al dar de alta el usuario; se ve en Usuarios
+  #   y en Configuración) y la IA trabaja con los permisos, las aplicaciones y las cuotas de ese usuario.
+  #   Sólo habla con la API del backend; el nginx de "frontend" le pasa lo que llega a /mcp/.
+  #   Sin MCP_INTERNAL_KEY (clave compartida con el backend) queda deshabilitado.
+  mcp:
+    build:
+      context: .
+      dockerfile: mcp/Dockerfile
+    image: ema-apphub/mcp:latest
+    restart: unless-stopped
+    depends_on: [backend]
+    environment:
+      MCP_TRANSPORT: http
+      PORT: 3000
+      TZ: ${TZ:-America/Argentina/Buenos_Aires}
+      MCP_INTERNAL_KEY: ${MCP_INTERNAL_KEY:-}
+      APPHUB_URL: http://backend:4000
+      APPHUB_PUBLIC_URL: ${MCP_PUBLIC_URL:-${APPS_PATH_BASE_URL:-}}
+    networks: [internal]
 
   # ───────── Interfaz web ─────────
   frontend:
