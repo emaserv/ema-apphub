@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   Archive, ArrowLeft, ArrowRightLeft, Boxes, Container, Database, ExternalLink, FileCode2, GitBranch, History, LayoutDashboard, Play, Plus, RotateCcw,
-  RotateCw, Rocket, ScrollText, Settings2, Square, SquareTerminal, UserCheck, Variable, Wrench,
+  KeyRound, RotateCw, Rocket, ScrollText, Settings2, Square, SquareTerminal, UserCheck, Variable, Wrench,
 } from 'lucide-react';
 import { api, ENV_LABEL, ENV_ORDER } from '../api/client';
 import { useAuth } from '../auth';
@@ -20,8 +20,9 @@ import BackupsTab from './app/BackupsTab';
 import GitTab from './app/GitTab';
 import AdvancedTab from './app/AdvancedTab';
 import AccessTab from './app/AccessTab';
+import CredentialsTab from './app/CredentialsTab';
 
-export type TabId = 'overview' | 'versions' | 'deployments' | 'variables' | 'environment' | 'docker' | 'database' | 'logs' | 'terminal' | 'backups' | 'git' | 'access' | 'advanced';
+export type TabId = 'overview' | 'versions' | 'deployments' | 'variables' | 'credentials' | 'environment' | 'docker' | 'database' | 'logs' | 'terminal' | 'backups' | 'git' | 'access' | 'advanced';
 
 export default function ApplicationDetail() {
   const { id } = useParams();
@@ -100,6 +101,7 @@ export default function ApplicationDetail() {
         { id: 'versions', label: 'Versiones', icon: <History size={15} /> },
         { id: 'deployments', label: 'Deployments', icon: <Rocket size={15} /> },
         { id: 'variables', label: 'Variables', icon: <Variable size={15} /> },
+        { id: 'credentials', label: 'Credenciales', icon: <KeyRound size={15} />, hidden: !can('secrets.view') },
         { id: 'environment', label: 'Puertos y dominio', icon: <Settings2 size={15} /> },
         { id: 'docker', label: 'Docker', icon: <Container size={15} /> },
         { id: 'database', label: 'Base de datos', icon: <Database size={15} />, hidden: !can('db.view') },
@@ -115,6 +117,7 @@ export default function ApplicationDetail() {
       {tab === 'versions' && <VersionsTab {...props} />}
       {tab === 'deployments' && <DeploymentsTab {...props} focus={params.get('dep')} />}
       {tab === 'variables' && <VariablesTab {...props} />}
+      {tab === 'credentials' && <CredentialsTab {...props} />}
       {tab === 'environment' && <EnvironmentTab {...props} />}
       {tab === 'docker' && <DockerTab {...props} />}
       {tab === 'database' && <DatabaseTab {...props} />}

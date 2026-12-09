@@ -5,7 +5,7 @@ RUN apk add --no-cache tini tzdata wget
 WORKDIR /app
 COPY mcp/package.json mcp/package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
-COPY mcp/server.mjs ./
+COPY mcp/server.mjs mcp/oauth.mjs ./
 # Guías que entrega la herramienta "guia"
 COPY docs ./docs
 ENV NODE_ENV=production \

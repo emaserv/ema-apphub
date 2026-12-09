@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node server.mjs",
     "start:http": "node server.mjs --http",
-    "check": "node --check server.mjs"
+    "check": "node --check server.mjs && node --check oauth.mjs && node --test test/*.test.mjs"
   },
   "engines": {
     "node": ">=20"

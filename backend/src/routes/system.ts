@@ -10,8 +10,10 @@ import { updateFromGit } from '../services/apps';
 import { visibleAppIds, visibleAppSlugs } from '../services/appAccess';
 import { audit } from '../services/audit';
 import { cleanupAllImages } from '../services/cleanup';
+import { credentialsSummary } from '../services/credentials';
 import { assertPortFree, getApp, getEnv, nextFreePort } from '../services/core';
 import * as dk from '../services/docker';
+import { dockerHealth } from '../services/dockerHealth';
 import { hostMetrics } from '../services/monitor';
 import { defaultQuotas, saveDefaultQuotas } from '../services/quotas';
 
@@ -64,6 +66,13 @@ system.get('/system/info', requirePerm('apps.view'), (_req, res) => {
     maxUploadMb: config.maxUploadMb, terminalEnabled: config.terminalEnabled,
   });
 });
+
+// ───────── credenciales (apartado general) ─────────
+
+/** Por aplicación y ambiente, cuántas credenciales tiene (sin valores: se ven en la pestaña Credenciales de cada app). */
+system.get('/credentials', requirePerm('secrets.view'), ah(async (req, res) => {
+  res.json(await credentialsSummary(await visibleAppIds(req.user!)));
+}));
 
 // ───────── cuotas por defecto ─────────
 
@@ -149,6 +158,9 @@ system.get('/deployments/:did', requirePerm('apps.view'), ah(async (req, res) =>
 }));
 
 // ───────── Docker ─────────
+
+/** Salud general de Docker (tablero): motor, contenedores por estado, los que tienen problemas y espacio en disco. */
+system.get('/docker/health', requirePerm('docker.view'), ah(async (req, res) => res.json(await dockerHealth(await visibleAppSlugs(req.user!)))));
 
 system.get('/docker/info', requirePerm('docker.view'), ah(async (_req, res) => res.json(await dk.info())));
 

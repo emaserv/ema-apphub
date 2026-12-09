@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { Router } from 'express';
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { z } from 'zod';
 import { one, q } from '../db/pool';
 import { ah, badRequest, conflict, HttpError, notFound, parse } from '../lib/http';
@@ -8,7 +8,7 @@ import { AUTH_COOKIE, authenticate, clearSession, issueSession, requirePerm, rev
 import { audit } from '../services/audit';
 import { closeUserSockets } from '../services/liveSockets';
 import { isOwnerScoped } from '../services/appAccess';
-import { internalKeyOk, mcpEnabled, mcpInfo, mcpUrl, setMcpToken, userByMcpToken } from '../services/mcp';
+import { internalKeyOk, mcpEnabled, mcpInfo, mcpLoginUrl, mcpUrl, setMcpToken, userByMcpToken, userMcpToken } from '../services/mcp';
 import { quotaSummary } from '../services/quotas';
 
 export const publicAuth = Router();
@@ -52,6 +52,40 @@ publicAuth.post('/auth/mcp-session', mcpLimiter, ah(async (req, res) => {
   if (!u) throw new HttpError(401, 'Token de MCP inválido o usuario inactivo');
   await audit(req, { action: 'mcp_session', entityType: 'user', entityId: u.id }, { id: u.id, username: u.username });
   res.json({ token: signToken(u.id, u.sessionVersion, u.tokenHash), username: u.username });
+}));
+
+/**
+ * Uso interno del servicio "mcp" al agregar el conector con inicio de sesión (OAuth): la persona escribe su usuario y
+ * contraseña de AppHub en la página del conector y el servicio los verifica acá. Devuelve el token MCP de ese usuario,
+ * que la IA usa desde entonces (generar una dirección nueva en AppHub lo corta).
+ * Mismo límite de intentos que el login, por IP real de la persona (la informa el servicio "mcp") y usuario.
+ */
+const mcpLoginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false,
+  message: { error: 'Demasiados intentos. Espere 15 minutos.' }, skipSuccessfulRequests: true,
+  keyGenerator: (req) => {
+    const fwd = internalKeyOk(req.header('x-mcp-internal-key')) ? req.header('x-mcp-client-ip') : undefined;
+    const user = String(req.body?.username ?? '').toLowerCase().slice(0, 160);
+    return `${ipKeyGenerator(fwd || req.ip || '')}|${user}`;
+  } });
+
+publicAuth.post('/auth/mcp-login', mcpLoginLimiter, ah(async (req, res) => {
+  if (!mcpEnabled()) throw new HttpError(503, 'El conector MCP no está habilitado (falta MCP_INTERNAL_KEY)');
+  if (!internalKeyOk(req.header('x-mcp-internal-key'))) throw new HttpError(403, 'Clave interna de MCP inválida');
+  const b = parse(z.object({ username: z.string().min(1).max(160), password: z.string().min(1).max(200), client: z.string().max(200).optional() }), req.body);
+  const u = await one(`SELECT * FROM users WHERE lower(username)=lower($1) OR lower(email)=lower($1)`, [b.username]);
+  const ok = u && u.active && (await bcrypt.compare(b.password, u.password_hash));
+  const who = u ? { id: u.id, username: u.username } : { id: null as any, username: b.username };
+  if (!ok) {
+    await audit(req, { action: 'mcp_login', entityType: 'user', result: 'failure', details: { username: b.username, client: b.client } }, who);
+    throw new HttpError(401, 'Usuario o contraseña incorrectos');
+  }
+  if (u.must_change_password) {
+    await audit(req, { action: 'mcp_login', entityType: 'user', entityId: u.id, result: 'failure', details: { reason: 'must_change_password', client: b.client } }, who);
+    throw new HttpError(403, 'Antes de conectar una IA tiene que cambiar su contraseña inicial: ingrese a AppHub desde el navegador y cámbiela.');
+  }
+  await audit(req, { action: 'mcp_login', entityType: 'user', entityId: u.id, details: { client: b.client } }, who);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ token: await userMcpToken(u.id), username: u.username, fullName: u.full_name });
 }));
 
 // Cierra TODAS las sesiones del usuario (todos los navegadores), no sólo borra la cookie de éste:
@@ -147,7 +181,7 @@ privateAuth.post('/users', requirePerm('users.manage'), ah(async (req, res) => {
       maxApps: b.maxApps, maxDiskMb: b.maxDiskMb, maxMemoryMb: b.maxMemoryMb } });
   // Cada usuario nuevo nace con su conector MCP: se devuelve para mostrárselo a quien lo creó
   res.setHeader('Cache-Control', 'no-store');
-  res.status(201).json({ ...u, mcp: { enabled: mcpEnabled(), url: mcpUrl(await setMcpToken(u.id)), lastUsedAt: null } });
+  res.status(201).json({ ...u, mcp: { enabled: mcpEnabled(), url: mcpUrl(await setMcpToken(u.id)), loginUrl: mcpLoginUrl(), lastUsedAt: null } });
 }));
 
 privateAuth.put('/users/:uid', requirePerm('users.manage'), ah(async (req, res) => {

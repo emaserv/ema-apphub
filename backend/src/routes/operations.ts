@@ -6,12 +6,13 @@ import { paths } from '../config';
 import { one, q } from '../db/pool';
 import { normalizeAppPath } from '../lib/appPath';
 import { decrypt, MASK } from '../lib/crypto';
-import { ah, badRequest, conflict, notFound, parse } from '../lib/http';
+import { ah, badRequest, conflict, HttpError, notFound, parse } from '../lib/http';
 import { parseDotenv, SECRET_KEY_RE, toDotenvLine } from '../lib/util';
-import { assertDeployPerm, requirePerm } from '../middleware/auth';
+import { assertDeployPerm, can, requirePerm } from '../middleware/auth';
 import { createEnvironment, updateFromGit, validateVolume } from '../services/apps';
 import { appAccessParam } from '../services/appAccess';
 import { audit } from '../services/audit';
+import { DB_SYSTEM_RE, environmentCredentials } from '../services/credentials';
 import {
   appUrl, assertPathFree, assertPortFree, currentImageFor, envProject, getApp, getEnv, getVersion, imageTag, listVars, nextFreePort, upsertVar, writeEnvFiles,
 } from '../services/core';
@@ -312,6 +313,46 @@ r.post('/applications/:id/env/import', requirePerm('apps.edit'), ah(async (req, 
   // Igual que PUT /env: regenerar el .env de la app desplegada (los cambios aplican al reiniciar)
   if (imported && env.deployed_version_id) await writeEnvFiles(app, env, (await currentImageFor(app, env))!);
   res.json({ imported, total: parsed.length, restartRequired: !!imported && !!env.deployed_version_id });
+}));
+
+// ───────── credenciales (pestaña "Credenciales") ─────────
+// Ver: secrets.view (cada apertura queda auditada). Editar variables: además apps.edit. Contraseñas de la base: db.manage (rutas de la base).
+
+r.get('/applications/:id/credentials', requirePerm('secrets.view'), ah(async (req, res) => {
+  const { app, env } = await ctx(req);
+  const out = await environmentCredentials(env.id);
+  await audit(req, { action: 'credentials_view', entityType: 'environment', entityId: env.id, app, details: { environment: env.name } });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ environment: env.name, url: appUrl(env), ...out });
+}));
+
+const CRED_KEY = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'Nombre inválido: letras, números y _').max(120);
+
+/** Agrega o cambia UNA credencial (variable) sin tocar las demás. */
+r.put('/applications/:id/credentials/variables', requirePerm('secrets.view'), ah(async (req, res) => {
+  if (!can(req.user, 'apps.edit')) throw new HttpError(403, 'Requiere permiso: apps.edit');
+  const { app, env } = await ctx(req);
+  const b = parse(z.object({ key: CRED_KEY, value: z.string().max(20000), isSecret: z.boolean().default(true), environment: z.string().optional() }), req.body);
+  const cur = (await listVars(env.id)).find((v) => v.key === b.key);
+  if (cur?.is_system || DB_SYSTEM_RE.test(b.key)) throw badRequest(`${b.key} la maneja la plataforma: para cambiar la contraseña de la base use "Cambiar contraseña" del usuario`);
+  await upsertVar(env.id, b.key, b.value, b.isSecret);
+  await audit(req, { action: 'credential_update', entityType: 'environment', entityId: env.id, app,
+    details: { environment: env.name, key: b.key, created: !cur } }); // nunca el valor
+  if (env.deployed_version_id) await writeEnvFiles(app, env, (await currentImageFor(app, env))!);
+  res.json({ ok: true, restartRequired: !!env.deployed_version_id });
+}));
+
+r.delete('/applications/:id/credentials/variables/:key', requirePerm('secrets.view'), ah(async (req, res) => {
+  if (!can(req.user, 'apps.edit')) throw new HttpError(403, 'Requiere permiso: apps.edit');
+  const { app, env } = await ctx(req);
+  const key = parse(CRED_KEY, req.params.key);
+  const cur = (await listVars(env.id)).find((v) => v.key === key);
+  if (!cur) throw notFound(`La variable ${key} no existe`);
+  if (cur.is_system) throw badRequest(`${key} la maneja la plataforma: no se puede eliminar`);
+  await q(`DELETE FROM environment_variables WHERE environment_id=$1 AND key=$2 AND NOT is_system`, [env.id, key]);
+  await audit(req, { action: 'credential_delete', entityType: 'environment', entityId: env.id, app, details: { environment: env.name, key } });
+  if (env.deployed_version_id) await writeEnvFiles(app, env, (await currentImageFor(app, env))!);
+  res.json({ ok: true, restartRequired: !!env.deployed_version_id });
 }));
 
 // ───────── Git ─────────

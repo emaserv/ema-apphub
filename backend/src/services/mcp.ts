@@ -23,7 +23,10 @@ export function internalKeyOk(given: string | undefined): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
-export const mcpUrl = (token: string) => `${config.mcpPublicUrl || config.appsPathBaseUrl}/mcp/${token}`;
+export const mcpBase = () => config.mcpPublicUrl || config.appsPathBaseUrl;
+export const mcpUrl = (token: string) => `${mcpBase()}/mcp/${token}`;
+/** Dirección general del conector: la IA pide usuario y contraseña de AppHub al agregarlo (OAuth). */
+export const mcpLoginUrl = () => `${mcpBase()}/mcp`;
 
 /** Genera (o reemplaza) el token del usuario. El anterior deja de funcionar de inmediato. */
 export async function setMcpToken(userId: string): Promise<string> {
@@ -40,12 +43,12 @@ export async function userMcpToken(userId: string): Promise<string> {
   return setMcpToken(userId);
 }
 
-export interface McpInfo { enabled: boolean; url: string; lastUsedAt: string | null }
+export interface McpInfo { enabled: boolean; url: string; loginUrl: string; lastUsedAt: string | null }
 
 export async function mcpInfo(userId: string): Promise<McpInfo> {
   const token = await userMcpToken(userId);
   const u = await one(`SELECT mcp_last_used_at FROM users WHERE id=$1`, [userId]);
-  return { enabled: mcpEnabled(), url: mcpUrl(token), lastUsedAt: u?.mcp_last_used_at ?? null };
+  return { enabled: mcpEnabled(), url: mcpUrl(token), loginUrl: mcpLoginUrl(), lastUsedAt: u?.mcp_last_used_at ?? null };
 }
 
 /** Al iniciar: los usuarios que ya existían reciben su conector (los nuevos lo reciben al crearse). */

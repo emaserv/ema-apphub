@@ -21,6 +21,8 @@ INSERT INTO permissions (code, description) VALUES
  ('db.view',            'Ver bases de datos y conexión'),
  ('db.manage',          'Crear, eliminar, reiniciar bases y administrar usuarios'),
  ('db.data.edit',       'Agregar, editar y eliminar registros de las bases desde el panel de datos'),
+ ('db.import',          'Importar datos en una base (archivo, otra aplicación o backup) y descargar una copia'),
+ ('secrets.view',       'Ver las credenciales de las aplicaciones (contraseñas de la base y variables secretas) en claro'),
  ('backups.view',       'Ver historial de backups'),
  ('backups.manage',     'Crear, restaurar, descargar y programar backups'),
  ('docker.view',        'Ver contenedores e imágenes'),
@@ -63,6 +65,6 @@ ON CONFLICT DO NOTHING;
 INSERT INTO role_permissions (role_id, permission_id)
 SELECT r.id, p.id FROM roles r JOIN permissions p
   ON p.code IN ('apps.view','apps.create','apps.edit','apps.delete','apps.operate','apps.deploy.nonprod','apps.deploy.prod',
-                'apps.logs','versions.create','db.view','backups.view','docker.view')
+                'apps.logs','versions.create','db.view','backups.view','docker.view','secrets.view','db.import')
 WHERE r.code = 'user'
 ON CONFLICT DO NOTHING;

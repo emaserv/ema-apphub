@@ -52,6 +52,21 @@ export async function api(method: string, path: string, opts: { body?: unknown; 
   return { status: res.status, body, headers: res.headers };
 }
 
+/** POST multipart (subida de archivos) con la sesión y el token CSRF. */
+export async function apiForm(path: string, form: FormData, session: Session) {
+  const res = await fetch(base + path, { method: 'POST', headers: { cookie: session.cookie, 'x-csrf-token': session.csrf }, body: form });
+  const text = await res.text();
+  let body: any = text;
+  try { body = JSON.parse(text); } catch { /* texto */ }
+  return { status: res.status, body, headers: res.headers };
+}
+
+/** GET binario (descargas). */
+export async function apiRaw(path: string, session: Session) {
+  const res = await fetch(base + path, { headers: { cookie: session.cookie } });
+  return { status: res.status, buf: Buffer.from(await res.arrayBuffer()), headers: res.headers };
+}
+
 /** Inicia sesión por la API y devuelve las cookies como las guardaría el navegador. */
 export async function login(username: string, password: string): Promise<Session> {
   const res = await fetch(`${base}/auth/login`, {

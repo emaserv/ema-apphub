@@ -141,20 +141,39 @@ export async function addUser(env: EnvRow, username: string, privileges: 'readwr
   if (await one(`SELECT 1 FROM database_credentials WHERE database_id=$1 AND username=$2`, [db.id, username])) throw conflict(`El usuario ${username} ya existe`);
   const pw = password || randomPassword();
   const o = await owner(db.id);
-  const grants = privileges === 'readonly'
-    ? `GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${username};
-       ALTER DEFAULT PRIVILEGES FOR ROLE ${o.username} IN SCHEMA public GRANT SELECT ON TABLES TO ${username};`
-    : `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${username};
-       GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO ${username};
-       ALTER DEFAULT PRIVILEGES FOR ROLE ${o.username} IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${username};
-       ALTER DEFAULT PRIVILEGES FOR ROLE ${o.username} IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO ${username};`;
   await psql(db.container_name, o.username, db.database_name,
     `CREATE ROLE ${username} LOGIN PASSWORD ${lit(pw)};
      GRANT CONNECT ON DATABASE ${db.database_name} TO ${username};
-     GRANT USAGE ON SCHEMA public TO ${username};
-     ${grants}`);
+     ${grantsSql(o.username, username, privileges)}`);
   return one(`INSERT INTO database_credentials (database_id, username, password_enc, privileges) VALUES ($1,$2,$3,$4)
               RETURNING id, username, privileges, created_at`, [db.id, username, encrypt(pw), privileges]);
+}
+
+/**
+ * Permisos de un usuario adicional sobre el esquema public: los de las tablas que ya existen y los "por defecto" para las que
+ * cree el propietario después. Se vuelven a aplicar tras importar datos, porque al reemplazar la base el esquema se recrea.
+ */
+export function grantsSql(ownerName: string, username: string, privileges: string) {
+  if (!IDENT_RE.test(ownerName) || !IDENT_RE.test(username)) throw badRequest('Usuario inválido');
+  const tables = privileges === 'readonly' ? 'SELECT' : 'SELECT, INSERT, UPDATE, DELETE';
+  return [
+    `GRANT USAGE ON SCHEMA public TO ${username};`,
+    `GRANT ${tables} ON ALL TABLES IN SCHEMA public TO ${username};`,
+    `ALTER DEFAULT PRIVILEGES FOR ROLE ${ownerName} IN SCHEMA public GRANT ${tables} ON TABLES TO ${username};`,
+    ...(privileges === 'readonly' ? [] : [
+      `GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO ${username};`,
+      `ALTER DEFAULT PRIVILEGES FOR ROLE ${ownerName} IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO ${username};`,
+    ]),
+  ].join('\n');
+}
+
+/** Vuelve a dar a los usuarios adicionales de la base sus permisos (después de importar datos). */
+export async function reapplyGrants(dbId: string) {
+  const db = await one(`SELECT * FROM databases WHERE id=$1`, [dbId]);
+  const o = await owner(dbId);
+  const others = await q(`SELECT username, privileges FROM database_credentials WHERE database_id=$1 AND NOT is_owner`, [dbId]);
+  if (!db || !others.length) return;
+  await psql(db.container_name, o.username, db.database_name, others.map((u) => grantsSql(o.username, u.username, u.privileges)).join('\n'));
 }
 
 export async function removeUser(env: EnvRow, credId: string) {
