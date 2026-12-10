@@ -37,6 +37,9 @@ const routes: Route[] = [
   ['get', '/auth/quota', 'Auth', 'Mi cuota (aplicaciones, disco, memoria) y lo que llevo usado'],
   ['get', '/auth/mcp', 'Auth', 'Mi conector MCP: dirección para agregar en la IA'],
   ['post', '/auth/mcp/regenerate', 'Auth', 'Generar una dirección nueva para mi conector MCP (la anterior deja de funcionar)'],
+  ['get', '/sso/status', 'Auth', 'Indica si está configurado el ingreso con Microsoft (Logto)'],
+  ['get', '/sso/login', 'Auth', 'Ingreso con Microsoft: redirige a Logto (URL de la tarjeta de EMA App Suite)'],
+  ['get', '/sso/callback', 'Auth', 'Vuelta desde Logto: crea la sesión y redirige a /'],
   ['get', '/users', 'Usuarios', 'Listar usuarios', 'users.manage'],
   ['post', '/users', 'Usuarios', 'Crear usuario', 'users.manage'],
   ['put', '/users/:uid', 'Usuarios', 'Modificar usuario / rol / reset de contraseña / aplicaciones (allApps, applicationIds) / cuotas (maxApps, maxDiskMb, maxMemoryMb)', 'users.manage'],
@@ -157,7 +160,7 @@ for (const [method, p, tag, summary, perm, body] of routes) {
     tags: [tag], summary, description: perm ? `Permiso requerido: \`${perm}\`` : undefined, parameters: params,
     ...(body ? { requestBody: { content: { 'application/json': { schema: body } } } } : {}),
     responses: { 200: { description: 'OK' }, 400: { description: 'Datos inválidos' }, 401: { description: 'No autenticado' }, 403: { description: 'Sin permiso / CSRF' }, 404: { description: 'No encontrado' }, 409: { description: 'Conflicto (puerto, dominio, versión)' } },
-    ...(p === '/auth/login' || p === '/health' || p.startsWith('/webhooks') ? { security: [] } : {}),
+    ...(p === '/auth/login' || p.startsWith('/sso/') || p === '/health' || p.startsWith('/webhooks') ? { security: [] } : {}),
   };
 }
 

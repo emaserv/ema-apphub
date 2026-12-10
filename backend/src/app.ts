@@ -14,6 +14,7 @@ import { privateAuth, publicAuth } from './routes/auth';
 import data from './routes/data';
 import notifications from './routes/notifications';
 import operations from './routes/operations';
+import sso from './routes/sso';
 import { system, webhooks } from './routes/system';
 import { ping } from './services/docker';
 
@@ -41,6 +42,7 @@ export function createApp() {
   app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(openapi, { customSiteTitle: 'EMA AppHub API' }));
   app.get('/api/openapi.json', (_req, res) => res.json(openapi));
   app.use('/api', publicAuth);
+  app.use('/api', sso);
   app.use('/api', webhooks);
 
   // privados

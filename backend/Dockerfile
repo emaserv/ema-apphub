@@ -19,6 +19,8 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY backend/package.json ./
 COPY database ./database
+# CA interna que firma el certificado de Logto (ingreso con Microsoft: OIDC_CA_BUNDLE)
+COPY backend/certs ./certs
 EXPOSE 4000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
   CMD wget -qO- http://127.0.0.1:4000/api/health >/dev/null || exit 1

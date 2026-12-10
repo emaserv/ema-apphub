@@ -144,7 +144,7 @@ privateAuth.get('/permissions', requirePerm('users.manage'), ah(async (_req, res
 
 privateAuth.get('/users', requirePerm('users.manage'), ah(async (_req, res) => {
   res.json(await q(`SELECT u.id, u.username, u.email, u.full_name, u.active, u.last_login_at, u.created_at, r.code AS role, r.name AS role_name,
-                           u.all_apps, COALESCE((SELECT array_agg(ua.application_id) FROM user_applications ua WHERE ua.user_id=u.id), '{}') AS application_ids,
+                           u.all_apps, (u.sso_sub IS NOT NULL) AS sso_linked, COALESCE((SELECT array_agg(ua.application_id) FROM user_applications ua WHERE ua.user_id=u.id), '{}') AS application_ids,
                            u.max_apps, u.max_disk_mb, u.max_memory_mb, u.mcp_last_used_at,
                            (SELECT count(*)::int FROM applications a WHERE a.author_id=u.id) AS apps_count
                       FROM users u JOIN roles r ON r.id=u.role_id ORDER BY u.full_name`));
@@ -194,7 +194,9 @@ privateAuth.put('/users/:uid', requirePerm('users.manage'), ah(async (req, res) 
     const n = await one(`SELECT count(*)::int AS n FROM users u JOIN roles r ON r.id=u.role_id WHERE r.code='superadmin' AND u.active`);
     if (n.n <= 1) throw badRequest('Debe existir al menos un Super Administrador activo');
   }
-  await q(`UPDATE users SET email=COALESCE($2,email), full_name=COALESCE($3,full_name), role_id=COALESCE((SELECT id FROM roles WHERE code=$4), role_id),
+  // Si cambia el email se borra el vínculo con Microsoft: el próximo ingreso lo vincula con el email nuevo
+  await q(`UPDATE users SET sso_sub = CASE WHEN $2::text IS NOT NULL AND lower($2::text) <> lower(email) THEN NULL ELSE sso_sub END,
+             email=COALESCE($2::text,email), full_name=COALESCE($3,full_name), role_id=COALESCE((SELECT id FROM roles WHERE code=$4), role_id),
              active=COALESCE($5,active), password_hash=COALESCE($6,password_hash), must_change_password = must_change_password OR $7,
              all_apps=COALESCE($8,all_apps), updated_at=now() WHERE id=$1`,
     [u.id, b.email ?? null, b.fullName ?? null, b.role ?? null, b.active ?? null, b.password ? await bcrypt.hash(b.password, 12) : null, !!b.password,

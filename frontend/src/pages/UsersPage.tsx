@@ -39,7 +39,7 @@ export default function UsersPage() {
           columns={[
             { key: 'name', label: 'Nombre', value: (u) => u.full_name, render: (u) => <b>{u.full_name}</b> },
             { key: 'username', label: 'Usuario', value: (u) => u.username, render: (u) => <span className="mono">{u.username}</span> },
-            { key: 'email', label: 'Email', value: (u) => u.email },
+            { key: 'email', label: 'Email', value: (u) => u.email, render: (u) => <>{u.email}{u.sso_linked && <span className="muted small" title="Ya entró con su cuenta de Microsoft. Cambiarle el email borra el vínculo."> · Microsoft</span>}</> },
             { key: 'role', label: 'Rol', value: (u) => u.role_name, filter: 'select', render: (u) => <span className="badge sky">{u.role_name}</span> },
             { key: 'apps', label: 'Aplicaciones', value: (u) => appsLabel(u), filter: 'select', render: (u) => <span className="small">{appsLabel(u)}</span> },
             { key: 'created', label: 'Creadas', title: 'Aplicaciones que creó el usuario (cuentan para su cuota)', value: (u) => Number(u.apps_count ?? 0), numeric: true, filter: false },
