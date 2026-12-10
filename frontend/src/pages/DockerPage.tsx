@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Play, RotateCw, Square, Trash2, Eraser } from 'lucide-react';
 import { api, fmtBytes, fmtDate } from '../api/client';
 import { useAuth } from '../auth';
+import DataTable from '../components/DataTable';
 import { Confirm, Spinner, StatusBadge, Tabs, useAction, useData, useToast } from '../components/ui';
 
 export default function DockerPage() {
@@ -36,24 +37,24 @@ export default function DockerPage() {
       )}
       <Tabs value={tab} onChange={setTab} items={[{ id: 'containers', label: 'Contenedores' }, { id: 'images', label: 'Imágenes' }]} />
       {tab === 'containers' && (!containers ? <Spinner /> : (
-        <div className="table-wrap"><table className="table">
-          <thead><tr><th>Contenedor</th><th>App / ambiente</th><th>Imagen</th><th>Puertos</th><th>CPU</th><th>RAM</th><th>Estado</th><th /></tr></thead>
-          <tbody>{containers.map((c) => (
-            <tr key={c.id}>
-              <td className="mono small"><b>{c.name}</b><div className="muted">{c.id}</div></td>
-              <td className="small">{c.app} · {c.environment} <span className="badge">{c.service}</span></td>
-              <td className="mono small">{c.image}</td><td className="mono small">{c.ports.join(', ') || '—'}</td>
-              <td className="small">{c.stats ? `${c.stats.cpuPercent}%` : '—'}</td><td className="small">{c.stats ? fmtBytes(c.stats.memoryBytes) : '—'}</td>
-              <td><StatusBadge status={c.state} /><div className="muted small">{c.status}</div></td>
-              <td className="nowrap">{can('docker.manage') && <>
-                {c.state !== 'running' ? <button className="btn ghost icon" title="Iniciar" disabled={busy} onClick={() => act(c, 'start')}><Play size={15} /></button>
-                  : <button className="btn ghost icon" title="Detener" disabled={busy} onClick={() => act(c, 'stop')}><Square size={15} /></button>}
-                <button className="btn ghost icon" title="Reiniciar" disabled={busy} onClick={() => act(c, 'restart')}><RotateCw size={15} /></button>
-                <button className="btn ghost icon" title="Eliminar" onClick={() => setRm(c)}><Trash2 size={15} /></button>
-              </>}</td>
-            </tr>
-          ))}</tbody>
-        </table></div>
+        <DataTable rows={containers} rowKey={(c) => c.id} searchPlaceholder="Buscar contenedor, app, imagen…" initialSort={{ key: 'name', dir: 'asc' }}
+          columns={[
+            { key: 'name', label: 'Contenedor', value: (c) => c.name, render: (c) => <span className="mono small"><b>{c.name}</b><div className="muted">{c.id}</div></span> },
+            { key: 'app', label: 'Aplicación', value: (c) => c.app, filter: 'select', render: (c) => <span className="small">{c.app}</span> },
+            { key: 'env', label: 'Ambiente', value: (c) => c.environment, filter: 'select', render: (c) => <span className="small">{c.environment}</span> },
+            { key: 'service', label: 'Servicio', value: (c) => c.service, filter: 'select', render: (c) => <span className="badge">{c.service}</span> },
+            { key: 'image', label: 'Imagen', value: (c) => c.image, render: (c) => <span className="mono small">{c.image}</span> },
+            { key: 'ports', label: 'Puertos', value: (c) => c.ports.join(', '), render: (c) => <span className="mono small">{c.ports.join(', ') || '—'}</span> },
+            { key: 'cpu', label: 'CPU', value: (c) => c.stats?.cpuPercent ?? null, numeric: true, filter: false, render: (c) => <span className="small">{c.stats ? `${c.stats.cpuPercent}%` : '—'}</span> },
+            { key: 'ram', label: 'RAM', value: (c) => c.stats?.memoryBytes ?? null, numeric: true, filter: false, render: (c) => <span className="small">{c.stats ? fmtBytes(c.stats.memoryBytes) : '—'}</span> },
+            { key: 'state', label: 'Estado', value: (c) => c.state, filter: 'select', render: (c) => <><StatusBadge status={c.state} /><div className="muted small">{c.status}</div></> },
+            { key: 'actions', label: '', className: 'nowrap', render: (c) => can('docker.manage') && <>
+              {c.state !== 'running' ? <button className="btn ghost icon" title="Iniciar" disabled={busy} onClick={() => act(c, 'start')}><Play size={15} /></button>
+                : <button className="btn ghost icon" title="Detener" disabled={busy} onClick={() => act(c, 'stop')}><Square size={15} /></button>}
+              <button className="btn ghost icon" title="Reiniciar" disabled={busy} onClick={() => act(c, 'restart')}><RotateCw size={15} /></button>
+              <button className="btn ghost icon" title="Eliminar" onClick={() => setRm(c)}><Trash2 size={15} /></button>
+            </> },
+          ]} />
       ))}
       {tab === 'images' && (
         <div className="stack">
@@ -64,10 +65,15 @@ export default function DockerPage() {
             </div>
           )}
           {!images ? <Spinner /> : (
-            <div className="table-wrap"><table className="table">
-              <thead><tr><th>Tag</th><th>ID</th><th>Aplicación</th><th>Versión</th><th>Tamaño</th><th>Creada</th></tr></thead>
-              <tbody>{images.map((i) => <tr key={i.id}><td className="mono small">{(i.tags ?? []).join(', ') || '<none>'}</td><td className="mono small">{i.id}</td><td>{i.app ?? '—'}</td><td>{i.version ?? '—'}</td><td className="small">{fmtBytes(i.size)}</td><td className="small">{fmtDate(new Date(i.created * 1000).toISOString())}</td></tr>)}</tbody>
-            </table></div>
+            <DataTable rows={images} rowKey={(i) => i.id} searchPlaceholder="Buscar tag, aplicación…" initialSort={{ key: 'created', dir: 'desc' }}
+              columns={[
+                { key: 'tag', label: 'Tag', value: (i) => (i.tags ?? []).join(', '), render: (i) => <span className="mono small">{(i.tags ?? []).join(', ') || '<none>'}</span> },
+                { key: 'id', label: 'ID', value: (i) => i.id, render: (i) => <span className="mono small">{i.id}</span> },
+                { key: 'app', label: 'Aplicación', value: (i) => i.app ?? '', filter: 'select', render: (i) => i.app ?? '—' },
+                { key: 'version', label: 'Versión', value: (i) => i.version ?? '', render: (i) => i.version ?? '—' },
+                { key: 'size', label: 'Tamaño', value: (i) => i.size, numeric: true, filter: false, render: (i) => <span className="small">{fmtBytes(i.size)}</span> },
+                { key: 'created', label: 'Creada', value: (i) => i.created, filter: false, render: (i) => <span className="small">{fmtDate(new Date(i.created * 1000).toISOString())}</span> },
+              ]} />
           )}
         </div>
       )}

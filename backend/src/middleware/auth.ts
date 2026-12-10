@@ -30,9 +30,14 @@ declare global {
 export const AUTH_COOKIE = 'ema_session';
 export const CSRF_COOKIE = 'ema_csrf';
 
-/** `sv` = session_version del usuario al emitir el token: si después cambia, el token deja de valer. */
-export function signToken(userId: string, sessionVersion: number): string {
-  return jwt.sign({ sub: userId, sv: sessionVersion }, config.jwtSecret, { expiresIn: `${config.jwtExpiresHours}h`, issuer: 'ema-apphub' });
+/**
+ * `sv` = session_version del usuario al emitir el token: si después cambia, el token deja de valer.
+ * `mcp` (sólo sesiones del conector MCP) = comienzo del hash del token MCP con el que se pidió: si el usuario
+ * genera una dirección nueva para su conector, las sesiones abiertas con la anterior dejan de valer al instante.
+ */
+export function signToken(userId: string, sessionVersion: number, mcpTokenHash?: string): string {
+  const claims = { sub: userId, sv: sessionVersion, ...(mcpTokenHash ? { mcp: mcpTokenHash.slice(0, 16) } : {}) };
+  return jwt.sign(claims, config.jwtSecret, { expiresIn: `${config.jwtExpiresHours}h`, issuer: 'ema-apphub' });
 }
 
 export function issueSession(res: Response, userId: string, sessionVersion: number) {
@@ -53,15 +58,20 @@ export function clearSession(res: Response) {
   res.clearCookie(CSRF_COOKIE, { path: '/' });
 }
 
-/** Con `sessionVersion`, además exige que coincida con la del usuario (sesión no cerrada desde entonces). */
-export async function loadUser(userId: string, sessionVersion?: number): Promise<AuthUser | null> {
+/**
+ * Con `sessionVersion`, además exige que coincida con la del usuario (sesión no cerrada desde entonces).
+ * Con `mcpKey` (sesión del conector MCP), que el token MCP del usuario siga siendo el mismo.
+ */
+export async function loadUser(userId: string, sessionVersion?: number, mcpKey?: string): Promise<AuthUser | null> {
   const u = await one(
-    `SELECT u.id, u.username, u.full_name, u.email, u.active, u.must_change_password, u.session_version, u.all_apps, r.code AS role, r.name AS role_name
+    `SELECT u.id, u.username, u.full_name, u.email, u.active, u.must_change_password, u.session_version, u.all_apps, u.mcp_token_hash,
+            r.code AS role, r.name AS role_name
        FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = $1`,
     [userId],
   );
   if (!u || !u.active) return null;
   if (sessionVersion !== undefined && sessionVersion !== u.session_version) return null;
+  if (mcpKey !== undefined && !(typeof mcpKey === 'string' && mcpKey.length >= 16 && u.mcp_token_hash?.startsWith(mcpKey))) return null;
   const perms = await q<{ code: string }>(
     `SELECT p.code FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id
       JOIN users u ON u.role_id = rp.role_id WHERE u.id = $1`,
@@ -77,9 +87,9 @@ export async function loadUser(userId: string, sessionVersion?: number): Promise
 export async function userFromToken(token?: string): Promise<AuthUser | null> {
   if (!token) return null;
   try {
-    const payload = jwt.verify(token, config.jwtSecret, { issuer: 'ema-apphub' }) as { sub: string; sv?: number };
+    const payload = jwt.verify(token, config.jwtSecret, { issuer: 'ema-apphub' }) as { sub: string; sv?: number; mcp?: string };
     // Tokens emitidos antes de esta versión no traen `sv`: valen como versión 0 hasta que venzan
-    return await loadUser(payload.sub, payload.sv ?? 0);
+    return await loadUser(payload.sub, payload.sv ?? 0, payload.mcp);
   } catch {
     return null;
   }

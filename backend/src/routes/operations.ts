@@ -6,17 +6,19 @@ import { paths } from '../config';
 import { one, q } from '../db/pool';
 import { normalizeAppPath } from '../lib/appPath';
 import { decrypt, MASK } from '../lib/crypto';
-import { ah, badRequest, conflict, notFound, parse } from '../lib/http';
+import { ah, badRequest, conflict, HttpError, notFound, parse } from '../lib/http';
 import { parseDotenv, SECRET_KEY_RE, toDotenvLine } from '../lib/util';
-import { assertDeployPerm, requirePerm } from '../middleware/auth';
+import { assertDeployPerm, can, requirePerm } from '../middleware/auth';
 import { createEnvironment, updateFromGit, validateVolume } from '../services/apps';
 import { appAccessParam } from '../services/appAccess';
 import { audit } from '../services/audit';
+import { DB_SYSTEM_RE, environmentCredentials } from '../services/credentials';
 import {
   appUrl, assertPathFree, assertPortFree, currentImageFor, envProject, getApp, getEnv, getVersion, imageTag, listVars, nextFreePort, upsertVar, writeEnvFiles,
 } from '../services/core';
 import { enqueueDeploy, lifecycle, teardown } from '../services/deploy';
 import { promotionError } from '../services/promote';
+import { assertMemoryQuota } from '../services/quotas';
 import * as dk from '../services/docker';
 import { checkEnv } from '../services/monitor';
 import { generateCompose } from '../services/compose';
@@ -88,6 +90,8 @@ for (const action of ['start', 'stop', 'restart', 'recreate'] as const) {
   r.post(`/applications/:id/${action}`, requirePerm('apps.operate'), ah(async (req, res) => {
     const { app, env } = await ctx(req);
     if (env.name === 'production' && action !== 'restart') assertDeployPerm(req.user, 'production');
+    // Volver a poner en marcha un ambiente detenido cuenta para la cuota de memoria del autor de la app
+    if ((action === 'start' || action === 'recreate') && env.status !== 'running') await assertMemoryQuota(app.author_id, env.id, env.memory_limit_mb);
     try {
       await lifecycle(app, env, action);
       await audit(req, { action, entityType: 'environment', entityId: env.id, app, details: { environment: env.name } });
@@ -169,6 +173,7 @@ r.post('/applications/:id/environments', requirePerm('apps.edit'), ah(async (req
   const b = parse(ENV_UPDATE.extend({ name: ENV_NAME, copyVariablesFrom: ENV_NAME.optional() }), req.body);
   if (await one(`SELECT 1 FROM application_environments WHERE application_id=$1 AND name=$2`, [app.id, b.name])) throw conflict('El ambiente ya existe');
   b.volumes?.forEach(validateVolume);
+  if (b.memoryLimitMb) await assertMemoryQuota(app.author_id, null, b.memoryLimitMb);
   const env = await createEnvironment(app, {
     name: b.name, externalPort: b.externalPort === undefined ? await nextFreePort() : b.externalPort, internalPort: b.internalPort,
     domain: b.domain, httpsEnabled: b.httpsEnabled, pathPrefix: b.pathPrefix, volumes: b.volumes, memoryLimitMb: b.memoryLimitMb, cpuLimit: b.cpuLimit,
@@ -199,6 +204,10 @@ r.put('/applications/:id/environments/:name', requirePerm('apps.edit'), ah(async
   const finalDomain = b.domain === undefined ? env.domain : b.domain || null;
   const finalPath = pathPrefix === undefined ? env.path_prefix : pathPrefix;
   if (!finalPath && !finalDomain) throw badRequest('La ruta es obligatoria (ej. /holaema)');
+  // Cuota de memoria: un ambiente en ejecución debe tener límite y la suma no puede superar la cuota del autor de la app
+  if (b.memoryLimitMb !== undefined) {
+    await assertMemoryQuota(app.author_id, env.id, b.memoryLimitMb, b.memoryLimitMb !== null || ['running', 'deploying'].includes(env.status));
+  }
   if (b.isDefault) await q(`UPDATE application_environments SET is_default=false WHERE application_id=$1`, [app.id]);
   const map: Record<string, unknown> = {
     external_port: b.externalPort, internal_port: b.internalPort, domain: b.domain === undefined ? undefined : b.domain?.toLowerCase() || null,
@@ -304,6 +313,46 @@ r.post('/applications/:id/env/import', requirePerm('apps.edit'), ah(async (req, 
   // Igual que PUT /env: regenerar el .env de la app desplegada (los cambios aplican al reiniciar)
   if (imported && env.deployed_version_id) await writeEnvFiles(app, env, (await currentImageFor(app, env))!);
   res.json({ imported, total: parsed.length, restartRequired: !!imported && !!env.deployed_version_id });
+}));
+
+// ───────── credenciales (pestaña "Credenciales") ─────────
+// Ver: secrets.view (cada apertura queda auditada). Editar variables: además apps.edit. Contraseñas de la base: db.manage (rutas de la base).
+
+r.get('/applications/:id/credentials', requirePerm('secrets.view'), ah(async (req, res) => {
+  const { app, env } = await ctx(req);
+  const out = await environmentCredentials(env.id);
+  await audit(req, { action: 'credentials_view', entityType: 'environment', entityId: env.id, app, details: { environment: env.name } });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ environment: env.name, url: appUrl(env), ...out });
+}));
+
+const CRED_KEY = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'Nombre inválido: letras, números y _').max(120);
+
+/** Agrega o cambia UNA credencial (variable) sin tocar las demás. */
+r.put('/applications/:id/credentials/variables', requirePerm('secrets.view'), ah(async (req, res) => {
+  if (!can(req.user, 'apps.edit')) throw new HttpError(403, 'Requiere permiso: apps.edit');
+  const { app, env } = await ctx(req);
+  const b = parse(z.object({ key: CRED_KEY, value: z.string().max(20000), isSecret: z.boolean().default(true), environment: z.string().optional() }), req.body);
+  const cur = (await listVars(env.id)).find((v) => v.key === b.key);
+  if (cur?.is_system || DB_SYSTEM_RE.test(b.key)) throw badRequest(`${b.key} la maneja la plataforma: para cambiar la contraseña de la base use "Cambiar contraseña" del usuario`);
+  await upsertVar(env.id, b.key, b.value, b.isSecret);
+  await audit(req, { action: 'credential_update', entityType: 'environment', entityId: env.id, app,
+    details: { environment: env.name, key: b.key, created: !cur } }); // nunca el valor
+  if (env.deployed_version_id) await writeEnvFiles(app, env, (await currentImageFor(app, env))!);
+  res.json({ ok: true, restartRequired: !!env.deployed_version_id });
+}));
+
+r.delete('/applications/:id/credentials/variables/:key', requirePerm('secrets.view'), ah(async (req, res) => {
+  if (!can(req.user, 'apps.edit')) throw new HttpError(403, 'Requiere permiso: apps.edit');
+  const { app, env } = await ctx(req);
+  const key = parse(CRED_KEY, req.params.key);
+  const cur = (await listVars(env.id)).find((v) => v.key === key);
+  if (!cur) throw notFound(`La variable ${key} no existe`);
+  if (cur.is_system) throw badRequest(`${key} la maneja la plataforma: no se puede eliminar`);
+  await q(`DELETE FROM environment_variables WHERE environment_id=$1 AND key=$2 AND NOT is_system`, [env.id, key]);
+  await audit(req, { action: 'credential_delete', entityType: 'environment', entityId: env.id, app, details: { environment: env.name, key } });
+  if (env.deployed_version_id) await writeEnvFiles(app, env, (await currentImageFor(app, env))!);
+  res.json({ ok: true, restartRequired: !!env.deployed_version_id });
 }));
 
 // ───────── Git ─────────

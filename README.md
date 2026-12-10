@@ -35,7 +35,13 @@ Plataforma interna de **EMA Servicios** para registrar, almacenar, versionar, co
 * **Dominios + HTTPS** con Traefik y Let's Encrypt, redirección HTTP→HTTPS.
 * **Docker registries** (local, Docker Hub, GHCR, privado).
 * **Webhooks Git** (GitHub, GitLab, Bitbucket) para actualizar/desplegar en cada push.
-* **Usuarios y RBAC** (Super Administrador, Administrador, Desarrollador, Consulta) y **auditoría** completa.
+* **Usuarios y RBAC** (Super Administrador, Administrador, Desarrollador, Consulta, Usuario: sólo ve sus propias apps) y **auditoría** completa.
+* **Credenciales**: apartado *Credenciales* y pestaña del mismo nombre en cada aplicación, con las contraseñas de los usuarios de la base (y su URL de conexión) y las variables que son credenciales, en claro y editables. Requiere el permiso `secrets.view` (Superadmin, Admin y Usuario en sus apps) y cada apertura queda en la auditoría.
+* **Importador de bases**: carga en la base de un ambiente los datos de otra aplicación (copia en el momento), de un archivo (`.dump`, `.sql`, `.tar`, también `.gz`) o de un backup; reemplazando o agregando. Antes hace un backup automático y todo corre en una transacción: si algo falla, la base queda como estaba. También descarga una copia (`.dump` o `.sql`). Permiso `db.import`.
+* **Tablas con búsqueda, filtros y orden** en todos los listados, y en el panel de datos filtros por columna (contiene, `=`, `>`, `<`, vacío…) que se resuelven en la base.
+* **Salud de Docker en el tablero**: estado del motor, contenedores por estado (incluidos los que no son de AppHub), los que fallan el health check, se reinician en bucle o terminaron con error, y el espacio de imágenes, volúmenes y caché de build.
+* **Cuotas por usuario**: cantidad de aplicaciones, disco (versiones + backups) y memoria RAM (suma de los límites de sus ambientes en ejecución), contadas sobre las aplicaciones que creó cada uno. Valores por defecto en *Configuración* y cuota propia por usuario en *Usuarios*; cada usuario ve lo que lleva usado en el Dashboard ("Mi cuota").
+* **Conector MCP por usuario**: al crear un usuario se crea su conector, una dirección `…/mcp/<token>` que se agrega en una IA (Claude u otra) para que suba, despliegue y revise aplicaciones con los permisos, las aplicaciones y las cuotas de ese usuario. Ver [Conector MCP](#conector-mcp-ia).
 * **Dashboard** con estado de aplicaciones, CPU/RAM/disco del servidor, contenedores y consumo por app.
 
 ## Arquitectura (resumen)
@@ -137,6 +143,8 @@ El frontend usa `frontend/public/logo-ema.png` (logo principal de www.emaservici
 | `IMAGE_KEEP_VERSIONS` | Imágenes Docker que se conservan por app: las de las últimas N versiones, más las desplegadas y la del rollback. Las demás se borran cada noche (04:30) y después de cada deploy; la versión queda y, si se vuelve a desplegar, se recompila | `5` |
 | `DISK_ALERT_PERCENT` | Aviso en la campanita cuando el disco de `DATA_DIR` supera este % (y se lanza la limpieza de imágenes) | `85` |
 | `DEFAULT_MEMORY_LIMIT_MB` | Límite de memoria con el que se crea cada ambiente nuevo (se cambia por ambiente en *Puertos y dominio*); `0` = sin límite | `512` |
+| `MCP_INTERNAL_KEY` | Clave interna entre el backend y el servicio `mcp` (`openssl rand -hex 32`). Vacía = conector MCP deshabilitado | vacío |
+| `MCP_PUBLIC_URL` | Dirección pública con la que se arman los conectores MCP (`…/mcp/<token>`) | la de `APPS_PATH_BASE_URL` |
 
 ## Puertos
 
@@ -180,6 +188,22 @@ Copie los respaldos fuera del servidor. La copia del `.env` va **sin `MASTER_KEY
 * **No la cambie.** No hay rotación de clave: con otra clave, los secretos guardados no se pueden leer.
 * **AppHub verifica la clave al arrancar.** Si la del `.env` no es la que cifró los datos (por ejemplo, al reinstalar con un `.env` nuevo), el backend **no arranca** y lo explica en su log (`docker compose logs backend`). Así se evita mezclar secretos cifrados con dos claves distintas.
 
+## Conector MCP (IA)
+
+Una IA (Claude u otra) se conecta a AppHub como conector personalizado (en Claude: *Configuración → Conectores → Agregar conector personalizado*) y puede subir código, desplegar, ver el estado, los logs y las variables, **siempre como un usuario de AppHub**: ve sólo las aplicaciones que ese usuario ve, puede lo que su rol permite, respeta sus cuotas y todo queda en la auditoría a su nombre. Hay dos direcciones:
+
+* **Con inicio de sesión (recomendada)**: `<AppHub>/mcp`, la misma para todos. Al agregarla, la IA abre una página de AppHub que pide **usuario y contraseña**; queda conectada con esa cuenta (OAuth 2.1 con PKCE y registro dinámico de clientes, ver [`mcp/oauth.mjs`](mcp/oauth.mjs)). Quien todavía tiene la contraseña inicial tiene que cambiarla antes en la web. Los intentos fallidos tienen el mismo límite que el login.
+* **Personal**: `<AppHub>/mcp/<token>`, ya autenticada, para clientes que no pueden iniciar sesión.
+
+* **Alta**: al crear un usuario en *Usuarios* se genera su conector y se muestra la dirección para copiarla. El botón **Conector** de cada fila la vuelve a mostrar (queda auditado quién la vio). Los usuarios que ya existían reciben el suyo la primera vez que arranca esta versión.
+* **Cada usuario ve la suya** en *Configuración → Mi conector MCP*.
+* **La dirección personal es una llave**: quien la tenga actúa como ese usuario. **Cortar el acceso y generar una dirección nueva** corta al instante la dirección personal anterior y las IA conectadas con inicio de sesión (tienen que volver a ingresar). Desactivar al usuario también corta su conector.
+* **Habilitación**: requiere `MCP_INTERNAL_KEY` en el `.env` (la generan `install.sh` y `update.sh`). Es una clave entre el backend y el servicio `mcp`; no forma parte de ninguna dirección. El token de un usuario, solo, no sirve para entrar a la API.
+* **Dirección pública**: los conectores se arman con `MCP_PUBLIC_URL` (o `APPS_PATH_BASE_URL`). Para usarlos desde claude.ai tiene que ser una dirección **https alcanzable desde Internet**; dentro de la red de la empresa sirven con clientes locales (Claude Desktop, Claude Code).
+* **Si hay un proxy delante de AppHub**, `/mcp`, `/mcp/…` y `/.well-known/oauth-…` tienen que llegar al mismo destino que la interfaz (el nginx de `frontend` los pasa al servicio `mcp`), sin acumular las respuestas (`proxy_buffering off`) y **sin guardar las direcciones `/mcp/…` en los logs de acceso**, porque la personal incluye el token.
+
+Herramientas, formato de los errores y modo local: [`mcp/README.md`](mcp/README.md). Reglas que debe cumplir una app (las mismas que entrega la herramienta `guia`): [`docs/GUIA-IA-PREPARAR-APP.md`](docs/GUIA-IA-PREPARAR-APP.md).
+
 ## Actualización
 
 ```bash
@@ -202,6 +226,7 @@ Copie los respaldos fuera del servidor. La copia del `.env` va **sin `MASTER_KEY
 * Sesión JWT en cookie `httpOnly` + `SameSite=Strict`, token CSRF de doble envío, contraseñas bcrypt, rate limiting (login: 10 intentos / 15 min).
 * Cerrar sesión, cambiar o resetear la contraseña y desactivar un usuario invalidan **todas** sus sesiones abiertas (en cualquier navegador), aunque el token no haya vencido.
 * RBAC granular por permiso; producción requiere `apps.deploy.prod`.
+* Conector MCP: el token de cada usuario se guarda cifrado y con hash; sólo el servicio `mcp` (que conoce `MCP_INTERNAL_KEY`) puede cambiarlo por una sesión de ese usuario, y esa sesión deja de valer al regenerar la dirección, cerrar sesión o desactivar al usuario. nginx no registra las direcciones `/mcp/…` en su log.
 * Secretos cifrados (AES-256-GCM) y nunca devueltos por la API.
 * El socket Docker sólo lo ve el backend; los comandos se ejecutan sin shell y sólo sobre contenedores con label `ema.managed=true`.
 * Validación de ZIP (zip-slip, zip-bomb, enlaces simbólicos), límites de tamaño, URLs/refs Git validadas.

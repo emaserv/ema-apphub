@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import {
-  Archive, Boxes, ClipboardList, Container, Database, GitBranch, LayoutDashboard, LogOut, Menu, Rocket, Settings, Users, Plus,
+  Archive, Boxes, ClipboardList, Container, Database, GitBranch, KeyRound, LayoutDashboard, LogOut, Menu, Rocket, Settings, Users, Plus,
 } from 'lucide-react';
 import { api } from '../api/client';
 import { useAuth } from '../auth';
@@ -47,6 +47,7 @@ export default function Layout() {
           <NavLink to="/git"><GitBranch size={18} />Git</NavLink>
           <div className="section">Administración</div>
           {can('users.manage') && <NavLink to="/usuarios"><Users size={18} />Usuarios</NavLink>}
+          {can('secrets.view') && <NavLink to="/credenciales"><KeyRound size={18} />Credenciales</NavLink>}
           {can('audit.view') && <NavLink to="/auditoria"><ClipboardList size={18} />Auditoría</NavLink>}
           <NavLink to="/configuracion"><Settings size={18} />Configuración</NavLink>
         </nav>

@@ -4,17 +4,21 @@ import path from 'path';
 import cron from 'node-cron';
 import { z } from 'zod';
 import { one, q } from '../db/pool';
-import { ah, badRequest, notFound, parse } from '../lib/http';
+import { ah, badRequest, HttpError, notFound, parse } from '../lib/http';
 import { requirePerm } from '../middleware/auth';
-import { appAccessParam, visibleAppIds } from '../services/appAccess';
+import { appAccessParam, canSeeApp, visibleAppIds } from '../services/appAccess';
 import { audit } from '../services/audit';
 import { backupApp, backupDatabase, deleteBackup, restoreBackup } from '../services/backup';
-import { getApp } from '../services/core';
+import { getApp, getEnv } from '../services/core';
+import { dumpDatabase, importIntoDatabase, ImportMode, tempFile } from '../services/dbImport';
+import { rmrf } from '../lib/util';
+import { can } from '../middleware/auth';
 import * as dbs from '../services/database';
+import * as data from '../services/dbData';
 import { listRefs } from '../services/git';
 import { saveRepository } from '../services/apps';
 import { reloadBackupSchedules } from '../services/monitor';
-import { ctx } from './_helpers';
+import { cleanupFiles, ctx, upload } from './_helpers';
 
 const r = Router();
 // Toda ruta /applications/:id exige que el usuario tenga acceso a esa app (si no, 404)
@@ -77,6 +81,166 @@ r.post('/applications/:id/database/users/:uid/password', requirePerm('db.manage'
   await dbs.rotatePassword(app, env, req.params.uid, b.password || undefined);
   await audit(req, { action: 'db_password_rotate', entityType: 'database', app, details: { environment: env.name, credentialId: req.params.uid } });
   res.json({ ok: true, message: 'Contraseña actualizada. Por seguridad no se muestra; se inyectó en las variables del ambiente si corresponde.' });
+}));
+
+// ───────── importar / exportar datos ─────────
+// db.import: Superadmin, Admin y Usuario (en sus apps). Antes de importar se hace un backup automático de la base de destino.
+
+/** De dónde se pueden traer datos: bases de otros ambientes/apps que el usuario ve, y backups de base de datos. */
+r.get('/applications/:id/database/import-sources', requirePerm('db.import'), ah(async (req, res) => {
+  const { env } = await ctx(req);
+  const ids = await visibleAppIds(req.user!);
+  const [databases, backups] = await Promise.all([
+    q(`SELECT a.id AS application_id, a.name AS application_name, a.slug, e.name AS environment, d.database_name, d.engine_version, d.status
+         FROM databases d JOIN application_environments e ON e.id=d.environment_id JOIN applications a ON a.id=d.application_id
+        WHERE e.id <> $1 AND ($2::uuid[] IS NULL OR a.id = ANY($2)) ORDER BY a.name, e.name`, [env.id, ids]),
+    can(req.user, 'backups.view') ? q(`SELECT b.id, b.created_at, b.size_bytes, b.notes, b.scheduled, a.name AS application_name, a.id AS application_id, e.name AS environment
+         FROM backups b JOIN applications a ON a.id=b.application_id LEFT JOIN application_environments e ON e.id=b.environment_id
+        WHERE b.type='database' AND b.status='success' AND ($1::uuid[] IS NULL OR a.id = ANY($1))
+        ORDER BY b.created_at DESC LIMIT 200`, [ids]) : Promise.resolve([]),
+  ]);
+  res.json({ databases, backups });
+}));
+
+/**
+ * Importa datos en la base del ambiente. Origen:
+ *  - archivo (multipart, campo "file"): .dump / .backup (pg_dump -Fc), .tar, .sql, y cualquiera de ellos en .gz;
+ *  - source=app + sourceApplicationId + sourceEnvironment: copia la base de ese ambiente en este momento;
+ *  - source=backup + backupId: un backup de base de datos.
+ * mode: replace (borra la base actual y carga la nueva; exige confirm=<identificador de la app>) | append (agrega sobre lo existente).
+ */
+r.post('/applications/:id/database/import', requirePerm('db.import'), upload.single('file'), ah(async (req, res) => {
+  const file = req.file;
+  try {
+    const { app, env } = await ctx(req);
+    const b = parse(z.object({
+      source: z.enum(['file', 'app', 'backup']).default(file ? 'file' : 'app'),
+      mode: z.enum(['replace', 'append']).default('replace'),
+      confirm: z.string().optional(),
+      sourceApplicationId: z.string().max(80).optional(), sourceEnvironment: z.string().max(20).optional(),
+      backupId: z.string().uuid().optional(), environment: z.string().optional(),
+    }), req.body ?? {});
+    if (b.mode === 'replace' && b.confirm !== app.slug) throw badRequest(`Para reemplazar los datos confirme escribiendo el identificador de la aplicación (${app.slug})`);
+    if (env.name === 'production' && !can(req.user, 'apps.deploy.prod')) throw badRequest('Requiere permiso para modificar Producción (apps.deploy.prod)');
+
+    let source: string;
+    let removeSource = false;
+    let tmpDir: string | null = null;
+    let origin: Record<string, unknown>;
+    if (b.source === 'file') {
+      if (!file) throw badRequest('Adjunte el archivo a importar (.dump, .sql, .tar o .gz)');
+      source = file.path;
+      origin = { file: file.originalname, bytes: file.size };
+    } else if (b.source === 'backup') {
+      if (!b.backupId) throw badRequest('Indique el backup');
+      if (!can(req.user, 'backups.view')) throw new HttpError(403, 'Requiere permiso: backups.view');
+      const bk = await one(`SELECT * FROM backups WHERE id=$1 AND type='database' AND status='success'`, [b.backupId]);
+      if (!bk || !bk.application_id || !(await canSeeApp(req.user!, bk.application_id))) throw notFound('Backup no encontrado');
+      if (!bk.file_path || !fs.existsSync(bk.file_path)) throw notFound('El archivo del backup ya no está en el servidor');
+      source = bk.file_path;
+      origin = { backupId: bk.id, file: path.basename(bk.file_path) };
+    } else {
+      if (!b.sourceApplicationId) throw badRequest('Indique la aplicación de origen');
+      if (!(await canSeeApp(req.user!, b.sourceApplicationId))) throw notFound('Aplicación de origen no encontrada');
+      const srcApp = await getApp(b.sourceApplicationId);
+      const srcEnv = await getEnv(srcApp.id, b.sourceEnvironment || null);
+      if (srcEnv.id === env.id) throw badRequest('El origen y el destino son la misma base');
+      const t = tempFile('origen.dump');
+      tmpDir = t.dir;
+      await dumpDatabase(srcEnv, t.file).catch((e) => { rmrf(t.dir); throw e; });
+      source = t.file;
+      removeSource = true;
+      origin = { application: srcApp.name, environment: srcEnv.name };
+    }
+    try {
+      const result = await importIntoDatabase(app, env, source, { mode: b.mode as ImportMode, userId: req.user!.id, removeSource });
+      await audit(req, { action: 'db_import', entityType: 'database', app, details: { environment: env.name, source: b.source, ...origin, mode: b.mode, format: result.format } });
+      res.json(result);
+    } catch (e: any) {
+      await audit(req, { action: 'db_import', entityType: 'database', app, result: 'failure', details: { environment: env.name, source: b.source, ...origin, mode: b.mode, error: e.message } });
+      throw e;
+    } finally {
+      if (tmpDir) rmrf(tmpDir);
+    }
+  } finally {
+    cleanupFiles(file ? [file] : undefined);
+  }
+}));
+
+/** Descarga una copia de la base ahora (pg_dump). format=custom (.dump, para importar en otra base) | plain (.sql legible). */
+r.get('/applications/:id/database/export', requirePerm('db.import'), ah(async (req, res) => {
+  const { app, env } = await ctx(req);
+  const format = req.query.format === 'plain' ? 'plain' : 'custom';
+  const t = tempFile(format === 'plain' ? 'base.sql' : 'base.dump');
+  try {
+    await dumpDatabase(env, t.file, format);
+    await audit(req, { action: 'db_export', entityType: 'database', app, details: { environment: env.name, format } });
+    const name = `${app.slug}-${env.name}-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}.${format === 'plain' ? 'sql' : 'dump'}`;
+    await new Promise<void>((resolve, reject) => res.download(t.file, name, (err) => (err && !res.headersSent ? reject(err) : resolve())));
+  } finally {
+    rmrf(t.dir);
+  }
+}));
+
+// ───────── datos de la base: tablas y registros ─────────
+// Ver: db.view (Superadmin, Admin, Desarrollador). Agregar, editar y eliminar: db.data.edit (Superadmin, Admin).
+
+const TABLE_REF = { schema: z.string().min(1).max(63), table: z.string().min(1).max(63) };
+const VALUES = z.record(z.string().max(63), z.string().max(1_000_000).nullable());
+const PK = z.record(z.string().max(63), z.string().max(10_000));
+
+r.get('/applications/:id/database/tables', requirePerm('db.view'), ah(async (req, res) => {
+  const { env } = await ctx(req);
+  res.json(await data.listTables(await data.execFor(env.id)));
+}));
+
+r.get('/applications/:id/database/rows', requirePerm('db.view'), ah(async (req, res) => {
+  const { env } = await ctx(req);
+  const b = parse(z.object({ ...TABLE_REF, limit: z.coerce.number().int().optional(), offset: z.coerce.number().int().optional(),
+    order: z.string().max(63).optional(), dir: z.enum(['asc', 'desc']).optional(),
+    search: z.string().max(500).optional(), filters: z.string().max(20_000).optional() }), req.query);
+  // filters: JSON [{ col, op, value }] (viene en la query string)
+  let filters: data.RowFilter[] = [];
+  if (b.filters) {
+    let raw: unknown;
+    try { raw = JSON.parse(b.filters); } catch { throw badRequest('Filtros inválidos'); }
+    filters = parse(z.array(z.object({ col: z.string().min(1).max(63), op: z.enum(data.FILTER_OPS), value: z.string().max(1000).optional() })).max(40), raw);
+  }
+  const exec = await data.execFor(env.id);
+  const t = await data.tableInfo(exec, b.schema, b.table);
+  const page = await data.readRows(exec, t, { limit: b.limit ?? 50, offset: b.offset ?? 0, order: b.order || undefined, dir: b.dir, filters, search: b.search });
+  res.json({ table: { ...t, editable: data.editable(t) }, ...page });
+}));
+
+r.post('/applications/:id/database/rows', requirePerm('db.data.edit'), ah(async (req, res) => {
+  const { app, env } = await ctx(req);
+  const b = parse(z.object({ ...TABLE_REF, values: VALUES, environment: z.string().optional() }), req.body);
+  const exec = await data.execFor(env.id);
+  const t = await data.tableInfo(exec, b.schema, b.table);
+  await data.writeOne(exec, data.insertSql(t, b.values));
+  // En la auditoría van la tabla y las columnas, no los valores (pueden ser datos personales o sensibles)
+  await audit(req, { action: 'db_row_insert', entityType: 'database', app, details: { environment: env.name, table: `${t.schema}.${t.name}`, columns: Object.keys(b.values) } });
+  res.status(201).json({ ok: true });
+}));
+
+r.put('/applications/:id/database/rows', requirePerm('db.data.edit'), ah(async (req, res) => {
+  const { app, env } = await ctx(req);
+  const b = parse(z.object({ ...TABLE_REF, pk: PK, values: VALUES, environment: z.string().optional() }), req.body);
+  const exec = await data.execFor(env.id);
+  const t = await data.tableInfo(exec, b.schema, b.table);
+  await data.writeOne(exec, data.updateSql(t, b.pk, b.values));
+  await audit(req, { action: 'db_row_update', entityType: 'database', app, details: { environment: env.name, table: `${t.schema}.${t.name}`, pk: b.pk, columns: Object.keys(b.values) } });
+  res.json({ ok: true });
+}));
+
+r.post('/applications/:id/database/rows/delete', requirePerm('db.data.edit'), ah(async (req, res) => {
+  const { app, env } = await ctx(req);
+  const b = parse(z.object({ ...TABLE_REF, pk: PK, environment: z.string().optional() }), req.body);
+  const exec = await data.execFor(env.id);
+  const t = await data.tableInfo(exec, b.schema, b.table);
+  await data.writeOne(exec, data.deleteSql(t, b.pk));
+  await audit(req, { action: 'db_row_delete', entityType: 'database', app, details: { environment: env.name, table: `${t.schema}.${t.name}`, pk: b.pk } });
+  res.json({ ok: true });
 }));
 
 r.get('/databases', requirePerm('db.view'), ah(async (req, res) => {

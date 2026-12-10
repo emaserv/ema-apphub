@@ -89,8 +89,8 @@ settings (clave/valor)
 
 | Tabla | Propósito |
 |---|---|
-| `users`, `roles`, `permissions`, `role_permissions` | Autenticación y RBAC |
-| `user_applications` | Permisos por aplicación: qué apps ve cada Desarrollador/Consulta (`users.all_apps` = todas). Superadmin y Admin ven todas |
+| `users`, `roles`, `permissions`, `role_permissions` | Autenticación y RBAC. En `users`: cuotas propias (`max_apps`, `max_disk_mb`, `max_memory_mb`; NULL = las de `settings` → `quotas.defaults`) y el token del conector MCP (`mcp_token_hash` para buscarlo, `mcp_token_enc` cifrado para mostrar la dirección) |
+| `user_applications` | Permisos por aplicación: qué apps ve cada Desarrollador/Consulta (`users.all_apps` = todas). Superadmin y Admin ven todas; Usuario ve las que creó (`applications.author_id`) |
 | `applications` | Ficha de la aplicación (nombre, slug, tecnología, autor, puerto interno, health path, registry) |
 | `repositories` | Origen Git (URL, proveedor, auth cifrada, branch/tag/commit, secreto de webhook) |
 | `application_versions` | Snapshot de código + Dockerfile + compose + variables (cifradas) + commit + comentario |
@@ -113,6 +113,7 @@ El DDL completo está en `database/migrations/001_init.sql`.
 ema-apphub/
 ├── backend/            API Node.js + TypeScript (Express)
 ├── frontend/           SPA React + TypeScript + Vite, servida por Nginx
+├── mcp/                servidor MCP (Node.js): conector por usuario para que una IA suba y despliegue apps
 ├── database/
 │   ├── migrations/     SQL versionado (se aplica automáticamente al iniciar)
 │   └── seeds/          roles, permisos y super admin inicial

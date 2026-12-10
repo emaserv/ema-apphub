@@ -11,6 +11,7 @@ import {
 } from './core';
 import * as dk from './docker';
 import { deployFailedNotice, notify, vulnerableImageNotice } from './notify';
+import { assertMemoryQuota } from './quotas';
 import { ScanSummary, blockMessage, formatScan, parseTrivyReport, scanDecision } from './scan';
 import { writeSupportFiles } from './templates';
 
@@ -59,6 +60,11 @@ export interface DeployRequest {
 
 export async function enqueueDeploy(r: DeployRequest) {
   const env = await one<EnvRow>(`SELECT * FROM application_environments WHERE id=$1`, [r.envId]);
+  // Cuota de memoria del autor de la app. Rollback y restauración vuelven a una versión de un ambiente que ya estaba contado.
+  if (env && !['rollback', 'auto_rollback', 'restore'].includes(r.trigger ?? 'manual')) {
+    const owner = await one(`SELECT author_id FROM applications WHERE id=$1`, [r.appId]);
+    await assertMemoryQuota(owner?.author_id ?? null, env.id, env.memory_limit_mb);
+  }
   const dep = await one(
     `INSERT INTO deployments (application_id, environment_id, version_id, previous_version_id, trigger, created_by, promoted_from)
      VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
@@ -231,7 +237,17 @@ async function waitHealthy(app: AppRow, env: EnvRow, log: DeployLog) {
     }
     await sleep(3000);
   }
-  throw new Error(`Health check falló tras ${config.deployHealthWaitSec}s: ${last}`);
+  throw new Error(`Health check falló tras ${config.deployHealthWaitSec}s: ${last}${await portHint(app, env, name, last)}`);
+}
+
+/** Si nadie respondió en el puerto interno, dice en qué puerto se probó y en cuál dice escuchar la imagen. */
+async function portHint(app: AppRow, env: EnvRow, container: string, error: string): Promise<string> {
+  if (!/ECONNREFUSED/.test(error)) return '';
+  const port = Number(env.internal_port || app.internal_port);
+  const st = await dk.containerState(container).catch(() => null);
+  const others = (st?.declaredPorts ?? []).filter((p) => p !== port);
+  return `\nNadie responde en el puerto ${port} del contenedor${others.length ? ` (la imagen indica ${others.join(', ')})` : ''}.`
+    + ' Revise el "Puerto interno" de la aplicación (pestaña Avanzado) o del ambiente: debe ser el puerto en el que escucha la app.';
 }
 
 async function runDeployment(depId: string, r: DeployRequest) {

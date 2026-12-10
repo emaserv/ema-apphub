@@ -10,9 +10,12 @@ import { updateFromGit } from '../services/apps';
 import { visibleAppIds, visibleAppSlugs } from '../services/appAccess';
 import { audit } from '../services/audit';
 import { cleanupAllImages } from '../services/cleanup';
+import { credentialsSummary } from '../services/credentials';
 import { assertPortFree, getApp, getEnv, nextFreePort } from '../services/core';
 import * as dk from '../services/docker';
+import { dockerHealth } from '../services/dockerHealth';
 import { hostMetrics } from '../services/monitor';
+import { defaultQuotas, saveDefaultQuotas } from '../services/quotas';
 
 export const system = Router();
 export const webhooks = Router();
@@ -63,6 +66,28 @@ system.get('/system/info', requirePerm('apps.view'), (_req, res) => {
     maxUploadMb: config.maxUploadMb, terminalEnabled: config.terminalEnabled,
   });
 });
+
+// ───────── credenciales (apartado general) ─────────
+
+/** Por aplicación y ambiente, cuántas credenciales tiene (sin valores: se ven en la pestaña Credenciales de cada app). */
+system.get('/credentials', requirePerm('secrets.view'), ah(async (req, res) => {
+  res.json(await credentialsSummary(await visibleAppIds(req.user!)));
+}));
+
+// ───────── cuotas por defecto ─────────
+
+const QUOTA = z.object({
+  maxApps: z.number().int().min(0).nullable(), maxDiskMb: z.number().int().min(0).nullable(), maxMemoryMb: z.number().int().min(0).nullable(),
+});
+
+system.get('/system/settings/quotas', requirePerm('apps.view'), ah(async (_req, res) => res.json(await defaultQuotas())));
+
+system.put('/system/settings/quotas', requirePerm('settings.manage'), ah(async (req, res) => {
+  const b = parse(QUOTA, req.body);
+  await saveDefaultQuotas(b);
+  await audit(req, { action: 'settings_quotas', entityType: 'settings', details: b });
+  res.json(b);
+}));
 
 system.get('/system/ports/check', requirePerm('apps.view'), ah(async (req, res) => {
   const port = Number(req.query.port);
@@ -133,6 +158,9 @@ system.get('/deployments/:did', requirePerm('apps.view'), ah(async (req, res) =>
 }));
 
 // ───────── Docker ─────────
+
+/** Salud general de Docker (tablero): motor, contenedores por estado, los que tienen problemas y espacio en disco. */
+system.get('/docker/health', requirePerm('docker.view'), ah(async (req, res) => res.json(await dockerHealth(await visibleAppSlugs(req.user!)))));
 
 system.get('/docker/info', requirePerm('docker.view'), ah(async (_req, res) => res.json(await dk.info())));
 

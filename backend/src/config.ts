@@ -58,6 +58,11 @@ export const config = {
   diskAlertPercent: Math.min(99, Math.max(50, int(process.env.DISK_ALERT_PERCENT, 85))),
   /** Límite de memoria con el que se crea cada ambiente nuevo (MB). 0 = sin límite. */
   defaultMemoryLimitMb: Math.max(0, int(process.env.DEFAULT_MEMORY_LIMIT_MB, 512)),
+
+  /** Clave compartida con el servicio "mcp": habilita el conector MCP por usuario (vacía = deshabilitado). */
+  mcpInternalKey: (process.env.MCP_INTERNAL_KEY || '').trim(),
+  /** Dirección pública con la que se arma el conector de cada usuario (…/mcp/<token>). Vacía = la misma de APPS_PATH_BASE_URL. */
+  mcpPublicUrl: (process.env.MCP_PUBLIC_URL || '').trim().replace(/\/+$/, ''),
 };
 
 export const paths = {

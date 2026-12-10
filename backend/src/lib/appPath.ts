@@ -1,13 +1,13 @@
 import { badRequest } from './http';
 
 /**
- * Rutas que usa la propia interfaz de AppHub: una app no puede publicarse en ellas.
+ * Rutas que usa la propia AppHub (interfaz, API y conector MCP): una app no puede publicarse en ellas.
  * Tienen que coincidir con las rutas de frontend/src/main.tsx y con la regla de AppHub en frontend/nginx.conf
  * (lo verifica test/appPath.test.ts).
  */
 export const RESERVED_PATHS = [
-  'api', 'ws', 'assets', 'login',
-  'aplicaciones', 'deployments', 'bases-de-datos', 'backups', 'docker', 'git', 'usuarios', 'auditoria', 'configuracion',
+  'api', 'ws', 'assets', 'mcp', 'login',
+  'aplicaciones', 'deployments', 'bases-de-datos', 'backups', 'docker', 'git', 'usuarios', 'credenciales', 'auditoria', 'configuracion',
 ] as const;
 
 const SEGMENT_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;

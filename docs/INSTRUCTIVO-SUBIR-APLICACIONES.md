@@ -35,19 +35,27 @@ app.listen(process.env.PORT || 3000, '0.0.0.0');
 
 ## 2. Roles: ¿quién puede hacer qué?
 
-| Acción | Super Admin | Administrador | Desarrollador | Consulta |
-|---|:-:|:-:|:-:|:-:|
-| Ver aplicaciones y estado | ✔ | ✔ | ✔ | ✔ |
-| Crear aplicaciones / subir versiones | ✔ | ✔ | ✔ | — |
-| Deploy en Desarrollo / Test / Staging | ✔ | ✔ | ✔ | — |
-| Deploy y rollback en **Producción** | ✔ | ✔ | — | — |
-| Variables, puertos, dominios | ✔ | ✔ | (ver) | — |
-| Bases de datos y backups | ✔ | ✔ | (ver) | — |
-| Terminal web | ✔ | — | — | — |
-| Usuarios y roles | ✔ | — | — | — |
-| Asignar quién trabaja en cada aplicación (pestaña **Accesos**) | ✔ | ✔ | — | — |
+| Acción | Super Admin | Administrador | Desarrollador | Consulta | Usuario |
+|---|:-:|:-:|:-:|:-:|:-:|
+| Ver aplicaciones y estado | ✔ | ✔ | ✔ | ✔ | (propias) |
+| Crear aplicaciones / subir versiones | ✔ | ✔ | ✔ | — | ✔ |
+| Deploy en Desarrollo / Test / Staging | ✔ | ✔ | ✔ | — | ✔ |
+| Deploy y rollback en **Producción** | ✔ | ✔ | — | — | ✔ |
+| Variables, puertos, dominios | ✔ | ✔ | (ver) | — | ✔ |
+| Bases de datos y backups | ✔ | ✔ | (ver) | — | (ver) |
+| Ver registros de las tablas (pestaña Base de datos → Datos) | ✔ | ✔ | ✔ | — | ✔ |
+| Agregar, editar y eliminar registros | ✔ | ✔ | — | — | — |
+| Ver y editar credenciales (contraseñas de la base, variables secretas) | ✔ | ✔ | — | — | ✔ |
+| Importar datos en una base / descargar una copia | ✔ | ✔ | — | — | ✔ |
+| Terminal web | ✔ | — | — | — | — |
+| Usuarios y roles | ✔ | — | — | — | — |
+| Asignar quién trabaja en cada aplicación (pestaña **Accesos**) | ✔ | ✔ | — | — | — |
 
-**¿Qué aplicaciones ve cada uno?** Super Admin y Administrador ven todas. Desarrollador y Consulta ven **sólo las aplicaciones que tienen asignadas** (las demás no les aparecen en ningún lado), salvo que en *Usuarios* tengan marcado **"Todas las aplicaciones"**. Quien crea una aplicación queda asignado automáticamente. Las asignaciones se hacen desde *Usuarios* (Super Admin) o desde la pestaña *Accesos* de cada aplicación (Super Admin y Administrador). El rol sigue diciendo qué puede hacer en esas aplicaciones.
+**¿Qué aplicaciones ve cada uno?** Super Admin y Administrador ven todas. Desarrollador y Consulta ven **sólo las aplicaciones que tienen asignadas** (las demás no les aparecen en ningún lado), salvo que en *Usuarios* tengan marcado **"Todas las aplicaciones"**. Quien crea una aplicación queda asignado automáticamente. Las asignaciones se hacen desde *Usuarios* (Super Admin) o desde la pestaña *Accesos* de cada aplicación (Super Admin y Administrador). El rol sigue diciendo qué puede hacer en esas aplicaciones. **Usuario** ve **sólo las aplicaciones que creó él mismo** (también las que clonó); no se le pueden asignar otras ni marcar "Todas". Puede eliminar sus propias aplicaciones.
+
+**Cuotas.** Un administrador puede limitar, por usuario, cuántas aplicaciones crea, cuánto disco ocupan (código de las versiones + backups) y cuánta memoria suman sus ambientes en ejecución. Si tiene cuota, la ve en el Dashboard ("Mi cuota"); al alcanzarla, AppHub rechaza la operación y explica cuál se superó.
+
+**Subir con una IA.** Cada usuario tiene un conector MCP propio (*Configuración → Mi conector MCP*): se pega esa dirección en la IA (en Claude: *Configuración → Conectores → Agregar conector personalizado*) y la IA puede subir y desplegar aplicaciones con sus mismos permisos. La dirección es una llave personal: no compartirla; si se filtró, *Generar una dirección nueva*.
 
 ---
 
@@ -243,6 +251,20 @@ Pestaña **Base de datos**:
 * **Usuarios**: cree usuarios de *sólo lectura* (ej. para reportes/BI) o *lectura-escritura*.
 * **Cambiar contraseña**: genera una nueva; si es el propietario, se actualiza `DATABASE_URL` y se recrea la app automáticamente.
 * **Reiniciar**, **Backup ahora**, **Eliminar** (pide confirmación escribiendo el identificador).
+* **Datos**: lista las tablas (y vistas) de la base; al elegir una se ven sus registros, de a 50, ordenables por columna.
+  * **Buscar en los registros** busca el texto en todas las columnas. **Filtros** agrega una fila para filtrar cada columna: escriba un texto (contiene) o use `=valor`, `!=valor`, `>valor`, `>=valor`, `<valor`, `<=valor` (con números y fechas compara como tales, ej. `>=2026-01-01`), `^texto` (empieza con), `!texto` (no contiene), `null` (vacío) o `!null` (con valor).
+  * Superadmin y Administrador pueden además **agregar**, **editar** y **eliminar** registros. Desarrollador sólo ve.
+  * Sólo se pueden modificar tablas con **clave primaria** (🔑): así cada cambio afecta exactamente un registro. Las vistas y tablas sin clave primaria son de sólo lectura (🔒).
+  * Al agregar, los campos vacíos toman su valor por defecto. Las columnas que calcula la base (identity, generadas) no se pueden escribir, y la clave primaria no se modifica.
+  * La base valida cada cambio (tipos, campos obligatorios, claves únicas y foráneas) y, si lo rechaza, muestra el motivo.
+  * Cada alta, edición y eliminación queda en la **auditoría** (tabla, columnas e identificador del registro; no los valores).
+* **Importar y exportar datos** (Superadmin, Administrador y Usuario en sus apps):
+  * **Importar datos…** trae los datos de **otra aplicación** (se copia su base en ese momento; la de origen no se toca), de un **archivo** (`.dump`/`.backup` de `pg_dump -Fc`, `.tar`, `.sql`, también comprimidos en `.gz`) o de un **backup**.
+  * **Reemplazar** borra todo lo que hay en esta base y deja sólo lo importado (pide escribir el identificador de la app). **Agregar** lo carga encima: si una tabla o registro ya existe, falla.
+  * Antes de importar se hace un **backup automático** de esta base, y el import corre en **una sola transacción**: si algo falla, la base queda exactamente como estaba y se muestra el error de PostgreSQL.
+  * Los dueños y permisos que traiga el archivo se ignoran (son de otra instalación); los usuarios adicionales de esta base recuperan sus permisos solos. Un archivo generado por una versión de PostgreSQL más nueva que la de esta base sólo se puede importar en formato `.sql`.
+  * **Descargar copia** baja la base en `.dump` (para importarla en otra base de AppHub) o en `.sql` (texto legible).
+* **Credenciales** (pestaña de la aplicación y apartado *Credenciales* del menú): contraseñas de los usuarios de la base, URL de conexión y variables que son credenciales, en claro, con copiar y editar. Cada apertura queda en la auditoría.
 * Para conectarse con una herramienta externa (DBeaver, pgAdmin), solicite a un administrador un usuario de sólo lectura y el acceso de red correspondiente: por seguridad el puerto 5432 de las apps no se publica.
 
 ---

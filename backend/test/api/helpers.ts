@@ -12,7 +12,7 @@ import { one, pool } from '../../src/db/pool';
 export { one, pool };
 
 export const ADMIN = { username: 'admin', password: process.env.ADMIN_PASSWORD! };
-export type Role = 'superadmin' | 'admin' | 'developer' | 'viewer';
+export type Role = 'superadmin' | 'admin' | 'developer' | 'viewer' | 'user';
 export interface Session { cookie: string; csrf: string }
 
 let server: http.Server;
@@ -38,10 +38,10 @@ export async function stop() {
 
 /**
  * Llama a la API. Con `session` manda la cookie y, si el método modifica datos, el token CSRF
- * (`csrf: false` lo omite y `csrf: 'otro'` manda uno distinto, para probar la protección).
+ * (`csrf: false` lo omite y `csrf: 'otro'` manda uno distinto, para probar la protección). `headers` agrega encabezados sueltos.
  */
-export async function api(method: string, path: string, opts: { body?: unknown; session?: Session; csrf?: string | false; token?: string } = {}) {
-  const headers: Record<string, string> = {};
+export async function api(method: string, path: string, opts: { body?: unknown; session?: Session; csrf?: string | false; token?: string; headers?: Record<string, string> } = {}) {
+  const headers: Record<string, string> = { ...opts.headers };
   if (opts.body !== undefined) headers['content-type'] = 'application/json';
   if (opts.token) headers.authorization = `Bearer ${opts.token}`;
   if (opts.session) {
@@ -53,6 +53,21 @@ export async function api(method: string, path: string, opts: { body?: unknown; 
   let body: any = text;
   try { body = JSON.parse(text); } catch { /* texto plano (p. ej. export .env) */ }
   return { status: res.status, body, headers: res.headers };
+}
+
+/** POST multipart (subida de archivos) con la sesión y el token CSRF. */
+export async function apiForm(path: string, form: FormData, session: Session) {
+  const res = await fetch(base + path, { method: 'POST', headers: { cookie: session.cookie, 'x-csrf-token': session.csrf }, body: form });
+  const text = await res.text();
+  let body: any = text;
+  try { body = JSON.parse(text); } catch { /* texto */ }
+  return { status: res.status, body, headers: res.headers };
+}
+
+/** GET binario (descargas). */
+export async function apiRaw(path: string, session: Session) {
+  const res = await fetch(base + path, { headers: { cookie: session.cookie } });
+  return { status: res.status, buf: Buffer.from(await res.arrayBuffer()), headers: res.headers };
 }
 
 /** Inicia sesión por la API y devuelve las cookies como las guardaría el navegador. */

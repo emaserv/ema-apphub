@@ -3,7 +3,8 @@ INSERT INTO roles (code, name, description) VALUES
  ('superadmin', 'Super Administrador', 'Acceso completo a la plataforma'),
  ('admin',      'Administrador',       'Gestiona aplicaciones, deploys, bases de datos y backups'),
  ('developer',  'Desarrollador',       'Sube código, crea versiones, ve logs y despliega en ambientes no productivos'),
- ('viewer',     'Consulta',            'Sólo lectura de aplicaciones y estados')
+ ('viewer',     'Consulta',            'Sólo lectura de aplicaciones y estados'),
+ ('user',       'Usuario',             'Sube y despliega sus propias aplicaciones; sólo ve las que creó él')
 ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description;
 
 INSERT INTO permissions (code, description) VALUES
@@ -19,6 +20,9 @@ INSERT INTO permissions (code, description) VALUES
  ('versions.create',    'Subir código y crear versiones'),
  ('db.view',            'Ver bases de datos y conexión'),
  ('db.manage',          'Crear, eliminar, reiniciar bases y administrar usuarios'),
+ ('db.data.edit',       'Agregar, editar y eliminar registros de las bases desde el panel de datos'),
+ ('db.import',          'Importar datos en una base (archivo, otra aplicación o backup) y descargar una copia'),
+ ('secrets.view',       'Ver las credenciales de las aplicaciones (contraseñas de la base y variables secretas) en claro'),
  ('backups.view',       'Ver historial de backups'),
  ('backups.manage',     'Crear, restaurar, descargar y programar backups'),
  ('docker.view',        'Ver contenedores e imágenes'),
@@ -55,4 +59,12 @@ INSERT INTO role_permissions (role_id, permission_id)
 SELECT r.id, p.id FROM roles r JOIN permissions p
   ON p.code IN ('apps.view','docker.view')
 WHERE r.code = 'viewer'
+ON CONFLICT DO NOTHING;
+
+-- user (Usuario): administra sólo sus propias aplicaciones (la visibilidad por dueño se aplica en el backend)
+INSERT INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id FROM roles r JOIN permissions p
+  ON p.code IN ('apps.view','apps.create','apps.edit','apps.delete','apps.operate','apps.deploy.nonprod','apps.deploy.prod',
+                'apps.logs','versions.create','db.view','backups.view','docker.view','secrets.view','db.import')
+WHERE r.code = 'user'
 ON CONFLICT DO NOTHING;

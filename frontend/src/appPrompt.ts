@@ -1,7 +1,8 @@
 /**
  * Prompt para que quien desarrolla una app se la pida a un asistente de IA (Claude, Copilot, ChatGPT…)
  * y la deje lista para subir a EMA AppHub. Refleja cómo AppHub construye y publica las apps:
- * si cambia algo de eso (detector, templates, publicación por ruta, límites), actualizar este texto.
+ * si cambia algo de eso (detector, templates, publicación por ruta, límites), actualizar este texto
+ * y docs/GUIA-IA-PREPARAR-APP.md (la misma guía, que entrega el conector MCP).
  */
 export interface AppPromptInput {
   /** Dirección con la que se entra a AppHub (ej. https://apphub.emaservicios.com.ar). */

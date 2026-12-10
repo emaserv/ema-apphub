@@ -1,17 +1,21 @@
 import { useNavigate } from 'react-router';
-import { Activity, AlertTriangle, Boxes, CheckCircle2, Container, Database, HardDrive, PauseCircle, Rocket } from 'lucide-react';
+import { Activity, AlertTriangle, Boxes, CheckCircle2, Container, Database, Gauge, HardDrive, PauseCircle, Rocket } from 'lucide-react';
 import { api, ENV_LABEL, fmtAgo, fmtBytes } from '../api/client';
 import AppCard from '../components/AppCard';
+import DockerHealthCard from '../components/DockerHealthCard';
 import { Empty, Meter, Spinner, StatusBadge, useData } from '../components/ui';
 import { useAuth } from '../auth';
 
 export default function Dashboard() {
   const { data: d } = useData(() => api('/system/dashboard'), [], 15000);
   const { data: apps, reload } = useData(() => api<any[]>('/applications', { query: { stats: 1 } }), [], 20000);
+  const { data: qt } = useData(() => api('/auth/quota'), [], 60000);
   const nav = useNavigate();
   const { can } = useAuth();
   if (!d) return <Spinner />;
   const a = d.applications;
+  const mb = 1024 * 1024;
+  const pct = (used: number, max: number | null) => (max == null ? 0 : max === 0 ? 100 : Math.min(100, (used / max) * 100));
 
   return (
     <>
@@ -68,6 +72,19 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
+
+      {can('docker.view') && <DockerHealthCard />}
+
+      {qt?.limited && (
+        <div className="card stack" style={{ marginBottom: 16 }}>
+          <div className="card-title"><h3 className="row"><Gauge size={17} />Mi cuota</h3><span className="muted small">Asignada por el administrador · cuenta las aplicaciones que usted creó</span></div>
+          <div className="grid c3">
+            <Meter label="Aplicaciones" value={pct(qt.usage.apps, qt.quota.maxApps)} detail={`${qt.usage.apps} / ${qt.quota.maxApps ?? '∞'}`} />
+            <Meter label="Disco (versiones + backups)" value={pct(qt.usage.diskBytes, qt.quota.maxDiskMb != null ? qt.quota.maxDiskMb * mb : null)} detail={`${fmtBytes(qt.usage.diskBytes)} / ${qt.quota.maxDiskMb != null ? fmtBytes(qt.quota.maxDiskMb * mb) : '∞'}`} />
+            <Meter label="Memoria (ambientes en ejecución)" value={pct(qt.usage.memoryMb, qt.quota.maxMemoryMb)} detail={`${qt.usage.memoryMb} MB / ${qt.quota.maxMemoryMb != null ? `${qt.quota.maxMemoryMb} MB` : '∞'}`} />
+          </div>
+        </div>
+      )}
 
       <div className="page-head" style={{ marginTop: 26 }}><h2>Aplicaciones</h2></div>
       {!apps ? <Spinner /> : apps.length === 0 ? (

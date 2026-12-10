@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { KeyRound, Plus, Server, Trash2 } from 'lucide-react';
+import { Gauge, KeyRound, Plus, Server, Trash2 } from 'lucide-react';
 import { api, fmtDate } from '../api/client';
 import { useAuth } from '../auth';
+import { McpCard } from '../components/McpConnector';
 import { Field, Modal, useAction, useData } from '../components/ui';
 
 export default function SettingsPage() {
@@ -41,6 +42,8 @@ export default function SettingsPage() {
           <a className="btn outline" href="/api/docs" target="_blank" rel="noopener">Documentación de la API (Swagger)</a>
         </div>
       </div>
+      <McpCard />
+      <QuotasCard canEdit={can('settings.manage')} />
       <div className="card stack" style={{ marginTop: 16 }}>
         <div className="card-title"><div><h3>Docker registries</h3><p className="muted small" style={{ margin: '4px 0 0' }}>Registry local, Docker Hub, GitHub Container Registry u otro privado. Se asigna por aplicación (pestaña Avanzado).</p></div>
           {can('settings.manage') && <button className="btn sm primary" onClick={() => setAddReg(true)}><Plus size={14} />Agregar</button>}</div>
@@ -53,6 +56,31 @@ export default function SettingsPage() {
       </div>
       {addReg && <RegistryModal onClose={() => setAddReg(false)} onSaved={() => { setAddReg(false); reload(); }} />}
     </>
+  );
+}
+
+/** Cuotas por defecto de la plataforma (los usuarios con cuota propia la conservan). */
+function QuotasCard({ canEdit }: { canEdit: boolean }) {
+  const { data, reload } = useData(() => api('/system/settings/quotas'), []);
+  const { run, busy } = useAction();
+  const [f, setF] = useState<any>(null);
+  const v = f ?? { maxApps: data?.maxApps ?? '', maxDiskMb: data?.maxDiskMb ?? '', maxMemoryMb: data?.maxMemoryMb ?? '' };
+  const num = (x: any) => (x === '' || x === null || x === undefined ? null : Number(x));
+  return (
+    <div className="card stack" style={{ marginTop: 16 }}>
+      <div className="card-title"><div><h3 className="row"><Gauge size={16} />Cuotas por defecto</h3>
+        <p className="muted small" style={{ margin: '4px 0 0' }}>Valen para Usuarios, Desarrolladores y Consultas que no tienen una cuota propia en Usuarios (no para Superadministradores ni Administradores). Se cuentan las aplicaciones que creó cada uno. Vacío = sin límite.</p></div>
+        {canEdit && <button className="btn sm primary" disabled={busy || !data} onClick={() => run(async () => {
+          await api('/system/settings/quotas', { method: 'PUT', body: { maxApps: num(v.maxApps), maxDiskMb: num(v.maxDiskMb), maxMemoryMb: num(v.maxMemoryMb) } });
+          setF(null); reload();
+        }, 'Cuotas guardadas')}>Guardar</button>}
+      </div>
+      <div className="grid c3">
+        <Field label="Aplicaciones por usuario"><input className="input" type="number" min={0} disabled={!canEdit} value={v.maxApps} onChange={(e) => setF({ ...v, maxApps: e.target.value })} placeholder="sin límite" /></Field>
+        <Field label="Disco por usuario (MB)" hint="Código de las versiones + backups"><input className="input" type="number" min={0} disabled={!canEdit} value={v.maxDiskMb} onChange={(e) => setF({ ...v, maxDiskMb: e.target.value })} placeholder="sin límite" /></Field>
+        <Field label="Memoria RAM por usuario (MB)" hint="Suma de los límites de memoria de sus ambientes en ejecución"><input className="input" type="number" min={0} disabled={!canEdit} value={v.maxMemoryMb} onChange={(e) => setF({ ...v, maxMemoryMb: e.target.value })} placeholder="sin límite" /></Field>
+      </div>
+    </div>
   );
 }
 

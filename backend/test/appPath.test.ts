@@ -27,7 +27,7 @@ describe('ruta de publicación de una app', () => {
   });
 
   test('rechaza las rutas que usa AppHub', () => {
-    for (const r of ['api', '/ws', 'Aplicaciones', '/login/']) assert.throws(() => normalizeAppPath(r), /la usa AppHub/, r);
+    for (const r of ['api', '/ws', 'Aplicaciones', '/login/', 'mcp']) assert.throws(() => normalizeAppPath(r), /la usa AppHub/, r);
   });
 });
 
@@ -45,9 +45,9 @@ describe('las rutas reservadas coinciden con la interfaz', () => {
     const nginx = fs.readFileSync(path.join(root, 'frontend', 'nginx.conf'), 'utf8');
     const spa = nginx.match(/location ~ \^\/\(([a-z0-9|-]+)\)\(\/\|\$\)/);
     assert.ok(spa, 'no se encontró la regla de pantallas de AppHub en nginx.conf');
-    const handled = new Set([...spa![1].split('|'), 'api', 'ws', 'assets']);
+    const handled = new Set([...spa![1].split('|'), 'api', 'ws', 'assets', 'mcp']);
     for (const r of RESERVED_PATHS) assert.ok(handled.has(r), `nginx.conf no reserva /${r}`);
-    for (const p of ['api', 'ws', 'assets']) assert.match(nginx, new RegExp(`location \\^~ /${p}/`));
+    for (const p of ['api', 'ws', 'assets', 'mcp']) assert.match(nginx, new RegExp(`location \\^~ /${p}/`));
   });
 });
 

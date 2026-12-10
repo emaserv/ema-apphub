@@ -11,6 +11,7 @@ import { createDatabase } from './database';
 import { BuildConfig, detect, Detection, existingDockerfile, exposedPort } from './detector';
 import { enqueueDeploy } from './deploy';
 import { fetchSource, GitSource, detectProvider } from './git';
+import { assertCanCreateApp, assertDiskQuota, assertMemoryQuota } from './quotas';
 import { createStaging, listTree, moveDir } from './storage';
 import { generateDockerfile } from './templates';
 
@@ -90,6 +91,7 @@ export async function createVersion(app: AppRow, sourceDir: string, input: NewVe
   if (await one(`SELECT 1 FROM application_versions WHERE application_id=$1 AND version=$2`, [app.id, version])) {
     throw conflict(`La versión ${version} ya existe`);
   }
+  await assertDiskQuota(app.author_id, dirSize(sourceDir)); // cuota de disco del autor de la app
   const target = paths.versionSource(app.slug, version);
   moveDir(sourceDir, target);
   let dockerfile = input.dockerfile;
@@ -191,6 +193,10 @@ export async function createApplication(input: CreateAppInput, user: AppCreator)
   if (slug.length < 3) throw badRequest('El identificador debe tener al menos 3 caracteres');
   if (await one(`SELECT 1 FROM applications WHERE slug=$1`, [slug])) throw conflict(`Ya existe una aplicación con identificador "${slug}"`);
   const staging = input.stagingId ? stagingPath(input.stagingId) : null;
+  // Cuotas de quien la crea: se revisan antes de crear nada, para no dejar la aplicación a medias
+  await assertCanCreateApp(user.id);
+  if (staging) await assertDiskQuota(user.id, dirSize(path.join(staging, 'source')));
+  if (input.deploy && staging) await assertMemoryQuota(user.id, null, initialMemoryLimit(input.environment.memoryLimitMb));
 
   const app = (await one<AppRow>(
     `INSERT INTO applications (slug, name, description, technology, detected_technology, framework_label, internal_port, healthcheck_path,
