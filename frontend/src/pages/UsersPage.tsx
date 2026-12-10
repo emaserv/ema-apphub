@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Pencil, Plug, Plus, ShieldCheck } from 'lucide-react';
 import { api, fmtDate } from '../api/client';
+import DataTable from '../components/DataTable';
 import { McpInfo, McpModal } from '../components/McpConnector';
 import { Field, Modal, Spinner, Switch, useAction, useData } from '../components/ui';
 
@@ -34,18 +35,20 @@ export default function UsersPage() {
       <div className="page-head"><div><span className="eyebrow">Seguridad</span><h1>Usuarios y permisos</h1><p>Control de acceso basado en roles (RBAC).</p></div>
         <button className="btn primary" onClick={() => setEdit({})}><Plus size={15} />Nuevo usuario</button></div>
       {!data ? <Spinner /> : (
-        <div className="table-wrap" style={{ marginBottom: 20 }}><table className="table">
-          <thead><tr><th>Nombre</th><th>Usuario</th><th>Email</th><th>Rol</th><th>Aplicaciones</th><th title="Aplicaciones que creó el usuario (son las que cuentan para su cuota)">Creadas</th><th>Cuota (apps · disco · RAM)</th><th>Último acceso</th><th>Estado</th><th>MCP</th><th /></tr></thead>
-          <tbody>{data.map((u) => (
-            <tr key={u.id}><td><b>{u.full_name}</b></td><td className="mono">{u.username}</td><td>{u.email}</td><td><span className="badge sky">{u.role_name}</span></td>
-              <td className="small">{appsLabel(u)}</td>
-              <td className="small">{u.apps_count}</td>
-              <td className="small mono">{quotaLabel(u)}</td>
-              <td className="small">{fmtDate(u.last_login_at)}</td><td>{u.active ? <span className="badge ok">Activo</span> : <span className="badge">Inactivo</span>}</td>
-              <td><button className="btn outline sm" title={u.mcp_last_used_at ? `Último uso: ${fmtDate(u.mcp_last_used_at)}` : 'Conector sin usar todavía'} onClick={() => setMcp({ user: u })}><Plug size={14} />Conector</button></td>
-              <td><button className="btn ghost icon" onClick={() => setEdit(u)}><Pencil size={15} /></button></td></tr>
-          ))}</tbody>
-        </table></div>
+        <div style={{ marginBottom: 20 }}><DataTable rows={data} rowKey={(u) => u.id} searchPlaceholder="Buscar nombre, usuario, email…" initialSort={{ key: 'name', dir: 'asc' }}
+          columns={[
+            { key: 'name', label: 'Nombre', value: (u) => u.full_name, render: (u) => <b>{u.full_name}</b> },
+            { key: 'username', label: 'Usuario', value: (u) => u.username, render: (u) => <span className="mono">{u.username}</span> },
+            { key: 'email', label: 'Email', value: (u) => u.email },
+            { key: 'role', label: 'Rol', value: (u) => u.role_name, filter: 'select', render: (u) => <span className="badge sky">{u.role_name}</span> },
+            { key: 'apps', label: 'Aplicaciones', value: (u) => appsLabel(u), filter: 'select', render: (u) => <span className="small">{appsLabel(u)}</span> },
+            { key: 'created', label: 'Creadas', title: 'Aplicaciones que creó el usuario (cuentan para su cuota)', value: (u) => Number(u.apps_count ?? 0), numeric: true, filter: false },
+            { key: 'quota', label: 'Cuota (apps · disco · RAM)', value: (u) => quotaLabel(u), filter: 'select', render: (u) => <span className="small mono">{quotaLabel(u)}</span> },
+            { key: 'login', label: 'Último acceso', value: (u) => u.last_login_at ?? '', filter: false, render: (u) => <span className="small">{fmtDate(u.last_login_at)}</span> },
+            { key: 'active', label: 'Estado', value: (u) => (u.active ? 'Activo' : 'Inactivo'), filter: 'select', render: (u) => (u.active ? <span className="badge ok">Activo</span> : <span className="badge">Inactivo</span>) },
+            { key: 'mcp', label: 'MCP', render: (u) => <button className="btn outline sm" title={u.mcp_last_used_at ? `Último uso: ${fmtDate(u.mcp_last_used_at)}` : 'Conector sin usar todavía'} onClick={() => setMcp({ user: u })}><Plug size={14} />Conector</button> },
+            { key: 'edit', label: '', render: (u) => <button className="btn ghost icon" onClick={() => setEdit(u)}><Pencil size={15} /></button> },
+          ]} /></div>
       )}
       <h2 className="row" style={{ marginBottom: 12 }}><ShieldCheck size={20} />Roles</h2>
       <div className="grid c4">{roles?.map((r) => (

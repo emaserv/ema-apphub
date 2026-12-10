@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { paths } from '../config';
@@ -13,6 +14,8 @@ import { backupFailedNotice, notify } from './notify';
 import { createStaging, moveDir } from './storage';
 
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+// Dos backups en el mismo segundo (p. ej. el automático antes de cada import) no se pisan el archivo
+const uniq = () => crypto.randomBytes(3).toString('hex');
 
 async function startRow(app: AppRow, env: EnvRow, type: 'app' | 'database', userId: string | null, scheduled: boolean, notes?: string, dbId?: string) {
   return one(`INSERT INTO backups (application_id, environment_id, database_id, app_slug, type, scheduled, notes, created_by)
@@ -30,7 +33,7 @@ export async function backupApp(app: AppRow, env: EnvRow, userId: string | null,
   const row = await startRow(app, env, 'app', userId, scheduled, notes);
   const dir = paths.backups(app.slug);
   fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, `${app.slug}-${env.name}-app-${stamp()}.tar.gz`);
+  const file = path.join(dir, `${app.slug}-${env.name}-app-${stamp()}-${uniq()}.tar.gz`);
   const staging = createStaging('bkp');
   try {
     const versionId = env.deployed_version_id ?? app.current_version_id;
@@ -67,7 +70,7 @@ export async function backupDatabase(app: AppRow, env: EnvRow, userId: string | 
   const row = await startRow(app, env, 'database', userId, scheduled, notes, db.id);
   const dir = paths.backups(app.slug);
   fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, `${app.slug}-${env.name}-db-${stamp()}.dump`);
+  const file = path.join(dir, `${app.slug}-${env.name}-db-${stamp()}-${uniq()}.dump`);
   try {
     const { username } = await ownerCredentials(db.id);
     const r = await run('docker', ['exec', db.container_name, 'pg_dump', '-U', username, '-d', db.database_name, '-Fc', '--no-owner'],

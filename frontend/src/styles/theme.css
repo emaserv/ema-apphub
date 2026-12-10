@@ -312,3 +312,39 @@ table.table { width: 100%; border-collapse: collapse; }
 .notif-dot.warn { background: var(--warn); }
 .notif-dot.ok { background: var(--ok); }
 @media (max-width: 860px) { .notif-panel { position: fixed; left: 16px; right: 16px; top: 72px; width: auto; max-width: none; } }
+
+/* ── DataTable: listados con búsqueda, filtros y orden (components/DataTable.tsx) ── */
+.dt { display: flex; flex-direction: column; gap: 10px; }
+.dt-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dt-toolbar .right { margin-left: auto; }
+.dt-search { position: relative; width: min(320px, 100%); }
+.dt-search svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--ema-muted); pointer-events: none; }
+.dt-search .input { padding-left: 30px; padding-top: 7px; padding-bottom: 7px; }
+.table th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+.table th.sortable:hover { color: var(--ema-navy); background: #f1f3f9; }
+.table th .th-in { display: inline-flex; align-items: center; gap: 5px; }
+.table th .th-in .idle { opacity: 0; transition: opacity .12s; }
+.table th.sortable:hover .th-in .idle { opacity: .55; }
+.table th.num, .table td.num { text-align: right; }
+.table th.num .th-in { justify-content: flex-end; }
+.table tr.dt-filters th { padding: 6px 8px; background: #fff; text-transform: none; letter-spacing: 0; font-weight: 400; }
+.table tr.dt-filters .input { padding: 5px 8px; font-size: 12.5px; border-radius: 8px; min-width: 70px; }
+.table.compact td { padding: 8px 12px; }
+.dt-empty { padding: 26px; text-align: center; color: var(--ema-muted); font-size: 13px; }
+
+/* ── Panel de datos: filtros por columna ── */
+.dp-grid tr.dp-filters th { position: static; background: #fff; padding: 5px 8px; cursor: default; }
+.dp-grid tr.dp-filters th:hover { background: #fff; }
+.dp-grid tr.dp-filters .input { padding: 4px 8px; font-size: 12px; border-radius: 7px; min-width: 90px; font-family: var(--font-mono); }
+.dp-grid tr.dp-filters .input.on { border-color: var(--ema-sky, #3aa7d6); background: #f3faff; }
+.dp-search-rows { position: relative; width: min(260px, 100%); }
+.dp-search-rows svg { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: var(--ema-muted); pointer-events: none; }
+.dp-search-rows .input { padding: 6px 10px 6px 28px; font-size: 13px; }
+
+/* ── Dashboard: salud de Docker ── */
+.dh-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.dh-item { border: 1px solid var(--ema-border); border-radius: 12px; padding: 12px 14px; background: #fafbfe; }
+.dh-item .l { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--ema-muted); font-weight: 600; }
+.dh-item .v { font-family: var(--font-title); font-size: 22px; font-weight: 600; color: var(--ema-navy); margin-top: 4px; }
+.dh-item .v.ok { color: var(--ok); } .dh-item .v.err { color: var(--err); } .dh-item .v.warn { color: #b07a00; }
+.dh-item .d { font-size: 12px; color: var(--ema-muted); margin-top: 2px; }

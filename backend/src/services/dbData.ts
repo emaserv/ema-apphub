@@ -102,7 +102,45 @@ FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = ${lit(schema)} AND c.relname = ${lit(table)} AND c.relkind IN ('r', 'p', 'v', 'm');`;
 }
 
-export function selectRowsSql(t: TableInfo, o: { limit: number; offset: number; order?: string; dir?: 'asc' | 'desc' }) {
+// ───────── filtros ─────────
+
+export const FILTER_OPS = ['contains', 'not_contains', 'starts', 'eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'null', 'not_null'] as const;
+export type FilterOp = typeof FILTER_OPS[number];
+export interface RowFilter { col: string; op: FilterOp; value?: string }
+
+/** Escapa %, _ y \ para usar el texto tal cual dentro de un ILIKE. */
+const likeEscape = (s: string) => s.replace(/[\\%_]/g, (m) => `\\${m}`);
+/** Tipos que no tienen operador = (o lo tienen raro): se comparan como texto. */
+const TEXT_COMPARE_RE = /^(json|xml|point|polygon|line|lseg|box|path|circle)/;
+
+function filterSql(t: TableInfo, f: RowFilter): string {
+  const c = columnOf(t, f.col);
+  const col = `t.${quoteIdent(c.name)}`;
+  const v = f.value ?? '';
+  switch (f.op) {
+    case 'null': return `${col} IS NULL`;
+    case 'not_null': return `${col} IS NOT NULL`;
+    case 'contains': return `${col}::text ILIKE ${lit(`%${likeEscape(v)}%`)}`;
+    case 'not_contains': return `(${col} IS NULL OR ${col}::text NOT ILIKE ${lit(`%${likeEscape(v)}%`)})`;
+    case 'starts': return `${col}::text ILIKE ${lit(`${likeEscape(v)}%`)}`;
+    default: {
+      const sqlOp = { eq: '=', neq: '<>', gt: '>', gte: '>=', lt: '<', lte: '<=' }[f.op];
+      if (!sqlOp) throw badRequest(`Filtro inválido: ${f.op}`);
+      // Comparación con el tipo de la columna (10 > 9, fechas como fechas); json y similares, como texto
+      return TEXT_COMPARE_RE.test(c.type) ? `${col}::text ${sqlOp} ${lit(v)}` : `${col} ${sqlOp} ${val(v, c.type)}`;
+    }
+  }
+}
+
+/** WHERE con los filtros por columna (todos se cumplen) y la búsqueda en cualquier columna. Vacío si no hay ninguno. */
+export function whereSql(t: TableInfo, filters: RowFilter[] = [], search?: string): string {
+  const parts = filters.map((f) => filterSql(t, f));
+  const s = search?.trim();
+  if (s && t.columns.length) parts.push(`(${t.columns.map((c) => `t.${quoteIdent(c.name)}::text ILIKE ${lit(`%${likeEscape(s)}%`)}`).join(' OR ')})`);
+  return parts.length ? `WHERE ${parts.join(' AND ')}` : '';
+}
+
+export function selectRowsSql(t: TableInfo, o: { limit: number; offset: number; order?: string; dir?: 'asc' | 'desc'; filters?: RowFilter[]; search?: string }) {
   const limit = Math.min(Math.max(1, Math.trunc(o.limit) || 50), PAGE_MAX);
   const offset = Math.max(0, Math.trunc(o.offset) || 0);
   const dir = o.dir === 'desc' ? 'DESC' : 'ASC';
@@ -111,9 +149,11 @@ export function selectRowsSql(t: TableInfo, o: { limit: number; offset: number; 
   const orderBy = orderCols.length ? `ORDER BY ${orderCols.map((c) => `t.${quoteIdent(c)} ${dir} NULLS LAST`).join(', ')}` : '';
   // Todo como texto: es lo que se muestra y lo que se vuelve a mandar al editar (CAST al tipo de la columna)
   const cols = t.columns.map((c) => `t.${quoteIdent(c.name)}::text AS ${quoteIdent(c.name)}`).join(', ') || 'NULL';
+  const where = whereSql(t, o.filters, o.search);
+  const from = [`${rel(t)} AS t`, where].filter(Boolean).join(' ');
   return `SELECT json_build_object(
-  'rows', coalesce((SELECT json_agg(r) FROM (SELECT ${cols} FROM ${rel(t)} AS t ${orderBy} LIMIT ${limit} OFFSET ${offset}) r), '[]'),
-  'total', (SELECT count(*) FROM ${rel(t)}));`;
+  'rows', coalesce((SELECT json_agg(r) FROM (SELECT ${cols} FROM ${[from, orderBy].filter(Boolean).join(' ')} LIMIT ${limit} OFFSET ${offset}) r), '[]'),
+  'total', (SELECT count(*) FROM ${from}));`;
 }
 
 export function insertSql(t: TableInfo, values: Record<string, string | null>) {

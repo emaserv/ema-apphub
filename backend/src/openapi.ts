@@ -89,6 +89,10 @@ const routes: Route[] = [
 
   ['get', '/applications/:id/env', 'Variables', 'Variables (secretas enmascaradas)', 'apps.view'],
   ['put', '/applications/:id/env', 'Variables', 'Guardar variables', 'apps.edit', S.vars],
+  ['get', '/applications/:id/credentials', 'Credenciales', 'Credenciales del ambiente en claro: usuarios de la base (contraseña y URL) y variables que son credenciales. Auditado', 'secrets.view'],
+  ['put', '/applications/:id/credentials/variables', 'Credenciales', 'Agregar o cambiar una credencial ({ key, value, isSecret }); además requiere apps.edit', 'secrets.view'],
+  ['delete', '/applications/:id/credentials/variables/:key', 'Credenciales', 'Eliminar una credencial; además requiere apps.edit', 'secrets.view'],
+  ['get', '/credentials', 'Credenciales', 'Resumen por aplicación y ambiente (sin valores)', 'secrets.view'],
   ['get', '/applications/:id/env/export', 'Variables', 'Exportar .env (sin secretos)', 'apps.view'],
   ['post', '/applications/:id/env/import', 'Variables', 'Importar .env', 'apps.edit'],
 
@@ -100,6 +104,10 @@ const routes: Route[] = [
   ['delete', '/applications/:id/database/users/:uid', 'Bases de datos', 'Eliminar usuario de base', 'db.manage'],
   ['post', '/applications/:id/database/users/:uid/password', 'Bases de datos', 'Rotar contraseña', 'db.manage'],
   ['get', '/databases', 'Bases de datos', 'Todas las bases', 'db.view'],
+  ['get', '/applications/:id/database/rows', 'Bases de datos', 'Registros de una tabla (?schema&table&limit&offset&order&dir&search&filters=[{col,op,value}]; op: contains, not_contains, starts, eq, neq, gt, gte, lt, lte, null, not_null)', 'db.view'],
+  ['get', '/applications/:id/database/import-sources', 'Bases de datos', 'Bases y backups desde los que se puede importar', 'db.import'],
+  ['post', '/applications/:id/database/import', 'Bases de datos', 'Importar datos: multipart con "file" (.dump/.sql/.tar/.gz), o JSON source=app (sourceApplicationId, sourceEnvironment) | backup (backupId); mode=replace (confirm=<slug>) | append. Hace un backup previo y corre en una transacción', 'db.import'],
+  ['get', '/applications/:id/database/export', 'Bases de datos', 'Descargar una copia de la base (?format=custom|plain)', 'db.import'],
 
   ['get', '/backups', 'Backups', 'Historial (?applicationId=)', 'backups.view'],
   ['post', '/applications/:id/backup', 'Backups', 'Backup manual (app / database / both)', 'backups.manage', S.backup],
@@ -118,6 +126,7 @@ const routes: Route[] = [
   ['post', '/webhooks/git/:id', 'Git', 'Webhook (GitHub X-Hub-Signature-256, GitLab X-Gitlab-Token o ?token=)'],
 
   ['get', '/docker/info', 'Docker', 'Información del daemon', 'docker.view'],
+  ['get', '/docker/health', 'Docker', 'Salud general: motor, contenedores por estado, con problemas y espacio en disco', 'docker.view'],
   ['get', '/docker/containers', 'Docker', 'Contenedores administrados (?stats=1)', 'docker.view'],
   ['post', '/docker/containers/:cid/:action', 'Docker', 'start | stop | restart | remove', 'docker.manage'],
   ['get', '/docker/images', 'Docker', 'Imágenes de la plataforma', 'docker.view'],

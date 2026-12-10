@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import { Download } from 'lucide-react';
 import { api, fmtDate } from '../api/client';
+import DataTable from '../components/DataTable';
 import { Field, Spinner, useData } from '../components/ui';
+
+const detail = (a: any) => (a.details ? Object.entries(a.details).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : v}`).join(' · ') : '');
 
 export default function AuditPage() {
   const [f, setF] = useState({ user: '', action: '', application: '', result: '', from: '', to: '' });
@@ -29,17 +32,18 @@ export default function AuditPage() {
         <button className="btn primary" onClick={() => setQ(f)}>Filtrar</button>
       </div>
       {!data ? <Spinner /> : (
-        <div className="table-wrap"><table className="table">
-          <thead><tr><th>Fecha</th><th>Usuario</th><th>IP</th><th>Acción</th><th>Aplicación</th><th>Detalle</th><th>Resultado</th></tr></thead>
-          <tbody>{data.map((a) => (
-            <tr key={a.id}>
-              <td className="small nowrap">{fmtDate(a.created_at)}</td><td><b>{a.username}</b></td><td className="mono small">{a.ip ?? '—'}</td>
-              <td><span className="badge">{a.action}</span></td><td>{a.application_name ?? '—'}</td>
-              <td className="mono small" style={{ maxWidth: 420 }}><div className="ellipsis" title={JSON.stringify(a.details)}>{a.details ? Object.entries(a.details).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : v}`).join(' · ') : ''}</div></td>
-              <td>{a.result === 'success' ? <span className="badge ok">Éxito</span> : <span className="badge err">Fallo</span>}</td>
-            </tr>
-          ))}</tbody>
-        </table></div>
+        <DataTable rows={data} rowKey={(a) => String(a.id)} initialSort={{ key: 'date', dir: 'desc' }} compact searchPlaceholder="Buscar en los resultados…"
+          columns={[
+            { key: 'date', label: 'Fecha', value: (a) => a.created_at, filter: false, render: (a) => <span className="small nowrap">{fmtDate(a.created_at)}</span> },
+            { key: 'user', label: 'Usuario', value: (a) => a.username, filter: 'select', render: (a) => <b>{a.username}</b> },
+            { key: 'ip', label: 'IP', value: (a) => a.ip ?? '', render: (a) => <span className="mono small">{a.ip ?? '—'}</span> },
+            { key: 'action', label: 'Acción', value: (a) => a.action, filter: 'select', render: (a) => <span className="badge">{a.action}</span> },
+            { key: 'app', label: 'Aplicación', value: (a) => a.application_name ?? '', filter: 'select', render: (a) => a.application_name ?? '—' },
+            { key: 'detail', label: 'Detalle', value: (a) => detail(a), sortable: false,
+              render: (a) => <div className="mono small ellipsis" style={{ maxWidth: 420 }} title={JSON.stringify(a.details)}>{detail(a)}</div> },
+            { key: 'result', label: 'Resultado', value: (a) => (a.result === 'success' ? 'Éxito' : 'Fallo'), filter: 'select',
+              render: (a) => (a.result === 'success' ? <span className="badge ok">Éxito</span> : <span className="badge err">Fallo</span>) },
+          ]} />
       )}
     </>
   );

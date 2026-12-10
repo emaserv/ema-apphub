@@ -5,19 +5,28 @@ Permite que una IA (Claude u otro cliente MCP) **suba y despliegue aplicaciones 
 * Usa únicamente la API REST de AppHub (`/api`): no toca la base ni Docker.
 * **Devuelve siempre el error completo** para que la IA pueda corregir y reintentar: etapa en la que falló, código HTTP, mensaje, detalles de validación, log completo del build/deploy y últimas líneas del contenedor.
 
-## Un conector por usuario
+## Siempre con la cuenta de un usuario
 
-Es el servicio `mcp` del `docker-compose.yml` y se levanta junto con la plataforma. Cada usuario de AppHub tiene su propia dirección:
+Es el servicio `mcp` del `docker-compose.yml` y se levanta junto con la plataforma. Hay dos formas de agregarlo en la IA:
 
 ```
-<dirección de AppHub>/mcp/<token del usuario>
+<dirección de AppHub>/mcp                       con inicio de sesión: la IA pide usuario y contraseña de AppHub (recomendada)
+<dirección de AppHub>/mcp/<token del usuario>   dirección personal, ya autenticada
 ```
 
-La IA conectada con esa dirección trabaja **como ese usuario**: ve sólo las aplicaciones que él ve, puede lo que su rol permite, respeta sus cuotas y todo queda en la auditoría a su nombre.
+En los dos casos la IA trabaja **como ese usuario**: ve sólo las aplicaciones que él ve, puede lo que su rol permite, respeta sus cuotas y todo queda en la auditoría a su nombre.
+
+### Inicio de sesión (OAuth)
+
+Con la dirección general, el servicio responde `401` con `WWW-Authenticate: Bearer resource_metadata=…`; la IA lee los metadatos (`/.well-known/oauth-protected-resource/mcp` y `/.well-known/oauth-authorization-server`), se registra sola (registro dinámico de clientes), abre la página `/mcp/oauth/authorize` y la persona escribe su usuario y contraseña. El servicio los verifica con el backend (`POST /api/auth/mcp-login`, con `MCP_INTERNAL_KEY`) y le entrega a la IA el token MCP de ese usuario, con PKCE (S256) y refresh token. Detalles en [`oauth.mjs`](oauth.mjs).
+
+* No guarda nada en disco: los clientes registrados, los códigos (un solo uso, 5 minutos) y los refresh tokens van cifrados con una clave derivada de `MCP_INTERNAL_KEY`, así sobreviven a un reinicio.
+* **Cortar el acceso** (generar una dirección nueva en AppHub) o desactivar al usuario hace que la IA reciba un `401` en el siguiente pedido y tenga que volver a iniciar sesión.
+* Quien todavía tiene la contraseña inicial tiene que cambiarla antes en la web.
 
 * Al crear un usuario en *Usuarios* se genera su conector y se muestra la dirección. El botón **Conector** de cada fila la vuelve a mostrar.
 * Cada usuario ve la suya en *Configuración → Mi conector MCP*.
-* **Generar una dirección nueva** corta la anterior al instante. Desactivar al usuario también corta su conector.
+* **Cortar el acceso y generar una dirección nueva** corta al instante la dirección personal anterior y las conexiones hechas con inicio de sesión. Desactivar al usuario también corta su conector.
 * Conexión: en claude.ai / Claude Desktop, *Configuración → Conectores → Agregar conector personalizado* y pegar la dirección. En Claude Code: `claude mcp add --transport http apphub <dirección>`.
 * La IA envía el proyecto en `archivos` (ruta + contenido) o indica un repositorio `git`. La respuesta trae un `cargaId` para reenviar sólo los archivos modificados al corregir. Para proyectos grandes: `agregar_archivos` por tandas, o `git`.
 

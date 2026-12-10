@@ -7,7 +7,7 @@ import { badRequest } from './http';
  */
 export const RESERVED_PATHS = [
   'api', 'ws', 'assets', 'mcp', 'login',
-  'aplicaciones', 'deployments', 'bases-de-datos', 'backups', 'docker', 'git', 'usuarios', 'auditoria', 'configuracion',
+  'aplicaciones', 'deployments', 'bases-de-datos', 'backups', 'docker', 'git', 'usuarios', 'credenciales', 'auditoria', 'configuracion',
 ] as const;
 
 const SEGMENT_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;

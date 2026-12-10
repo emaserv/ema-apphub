@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router';
 import { Activity, AlertTriangle, Boxes, CheckCircle2, Container, Database, Gauge, HardDrive, PauseCircle, Rocket } from 'lucide-react';
 import { api, ENV_LABEL, fmtAgo, fmtBytes } from '../api/client';
 import AppCard from '../components/AppCard';
+import DockerHealthCard from '../components/DockerHealthCard';
 import { Empty, Meter, Spinner, StatusBadge, useData } from '../components/ui';
 import { useAuth } from '../auth';
 
@@ -71,6 +72,8 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
+
+      {can('docker.view') && <DockerHealthCard />}
 
       {qt?.limited && (
         <div className="card stack" style={{ marginBottom: 16 }}>

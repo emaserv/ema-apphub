@@ -7,9 +7,11 @@
  *   log del deploy y últimas líneas del contenedor) para que la IA pueda corregir y reintentar.
  *
  * Dos modos:
- *   http  (MCP_TRANSPORT=http, servicio "mcp" del docker-compose): MCP remoto, UN CONECTOR POR USUARIO.
- *         La dirección de cada usuario es https://<apphub>/mcp/<token del usuario> y trabaja con los permisos,
- *         las aplicaciones y las cuotas de ese usuario. El código llega como "archivos" o desde un repositorio "git".
+ *   http  (MCP_TRANSPORT=http, servicio "mcp" del docker-compose): MCP remoto, siempre con la cuenta de un usuario:
+ *         - https://<apphub>/mcp  → al agregarlo, la IA pide usuario y contraseña de AppHub (OAuth, ver oauth.mjs);
+ *         - https://<apphub>/mcp/<token del usuario> → dirección personal, ya autenticada.
+ *         En los dos casos trabaja con los permisos, las aplicaciones y las cuotas de ese usuario.
+ *         El código llega como "archivos" o desde un repositorio "git".
  *   stdio (por defecto)  cliente local (Claude Desktop / Claude Code): entra con usuario y contraseña
  *         y puede subir carpetas de esa máquina ("ruta").
  *
@@ -29,6 +31,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+import { createOAuth } from './oauth.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -910,9 +913,36 @@ if (!HTTP_MODE) {
   const sendJson = (res, status, obj, headers = {}) => { res.writeHead(status, { 'Content-Type': 'application/json', ...headers }); res.end(JSON.stringify(obj)); };
   const rpcError = (res, status, message, headers) => sendJson(res, status, { jsonrpc: '2.0', error: { code: -32000, message }, id: null }, headers);
 
+  /** Llamada interna al backend (con la clave compartida). */
+  const internal = async (apiPath, body, headers = {}) => {
+    const r = await fetch(`${BASE}/api${apiPath}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-MCP-Internal-Key': INTERNAL_KEY, ...headers }, body: JSON.stringify(body),
+      signal: AbortSignal.timeout(20_000),
+    });
+    let data = null;
+    try { data = await r.json(); } catch { /* sin cuerpo JSON */ }
+    return { ok: r.ok, status: r.status, data };
+  };
+  // Inicio de sesión del conector (OAuth): la dirección general <AppHub>/mcp pide usuario y contraseña al agregarla
+  const oauth = ENABLED ? createOAuth({
+    secret: INTERNAL_KEY,
+    publicUrl: (process.env.APPHUB_PUBLIC_URL || '').trim().replace(/\/+$/, '') || undefined,
+    login: async ({ username, password, client, ip }) => {
+      let r;
+      try { r = await internal('/auth/mcp-login', { username, password, client }, { 'X-MCP-Client-IP': ip }); } catch {
+        throw Object.assign(new Error('AppHub no respondió. Intente de nuevo en unos minutos.'), { status: 502 });
+      }
+      if (!r.ok) throw Object.assign(new Error(r.data?.error || `Error ${r.status}`), { status: r.status });
+      return r.data;
+    },
+    tokenValid: async (token) => (await internal('/auth/mcp-session', { token }).catch(() => ({ ok: false }))).ok,
+  }) : null;
+
   http.createServer(async (req, res) => {
     try {
-      const parts = new URL(req.url, 'http://x').pathname.split('/').filter(Boolean);
+      const url = new URL(req.url, 'http://x');
+      if (oauth && (await oauth.handle(req, res, url))) return;
+      const parts = url.pathname.split('/').filter(Boolean);
       if (parts[0] !== 'mcp') return rpcError(res, 404, 'No encontrado');
       if (parts[1] === 'health' && parts.length === 2) return sendJson(res, 200, { ok: true, porUsuario: ENABLED });
       if (!ENABLED) return rpcError(res, 503, 'El conector MCP no está habilitado: falta MCP_INTERNAL_KEY en el .env de EMA AppHub.');
@@ -921,16 +951,28 @@ if (!HTTP_MODE) {
       let store = null;
       if (given && USER_TOKEN_RE.test(given)) {
         store = { userToken: given };
+        // Sesión guardada: se verifica en cada pedido (barato, sin auditoría). Si se cortó el acceso (dirección nueva,
+        // usuario desactivado o cerró sesión), se intenta una nueva; si tampoco se puede, la IA recibe el 401 al instante.
+        if (sessions.has(given)) {
+          const alive = await als.run(store, () => rawFetch('GET', '/auth/me', { timeoutMs: 15_000 })).catch(() => null);
+          if (alive?.res.status === 401) sessions.delete(given);
+        }
         if (!sessions.has(given)) {
           try { await als.run(store, login); } catch (e) {
             await sleep(700);
-            return rpcError(res, e.extra?.httpStatus === 401 ? 401 : 502, e.message);
+            const revoked = e.extra?.httpStatus === 401;
+            // Con la dirección general, un 401 con WWW-Authenticate hace que la IA vuelva a pedir usuario y contraseña
+            return rpcError(res, revoked ? 401 : 502, e.message, revoked && parts.length === 1 && oauth ? { 'WWW-Authenticate': oauth.challenge(req, 'invalid_token') } : undefined);
           }
         }
       }
       if (!store) {
+        // Dirección general sin token: 401 que indica dónde iniciar sesión (la IA abre la página de login de AppHub)
+        if (parts.length === 1 && !given && oauth) {
+          return rpcError(res, 401, 'Este conector pide iniciar sesión con su usuario de AppHub.', { 'WWW-Authenticate': oauth.challenge(req) });
+        }
         await sleep(700); // frena intentos de adivinar el token
-        return rpcError(res, 401, 'Dirección de conector inválida.');
+        return rpcError(res, 401, 'Dirección de conector inválida.', parts.length === 1 && oauth ? { 'WWW-Authenticate': oauth.challenge(req, 'invalid_token') } : undefined);
       }
       if (req.method !== 'POST') return rpcError(res, 405, 'Método no permitido: este servidor MCP sólo acepta POST (Streamable HTTP sin sesión).', { Allow: 'POST' });
       const chunks = []; let size = 0;
@@ -953,5 +995,5 @@ if (!HTTP_MODE) {
       if (!res.headersSent) rpcError(res, 500, `Error interno del servidor MCP: ${e.message}`);
       else res.end();
     }
-  }).listen(PORT, () => console.error(`[apphub-mcp] listo (http :${PORT}/mcp/<token del usuario>) · plataforma ${BASE} · conector por usuario: ${ENABLED ? 'habilitado' : 'DESHABILITADO (falta MCP_INTERNAL_KEY)'}`));
+  }).listen(PORT, () => console.error(`[apphub-mcp] listo (http :${PORT}/mcp con inicio de sesión y /mcp/<token del usuario>) · plataforma ${BASE} · conector: ${ENABLED ? 'habilitado' : 'DESHABILITADO (falta MCP_INTERNAL_KEY)'}`));
 }

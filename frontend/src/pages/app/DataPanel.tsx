@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Eye, KeyRound, Lock, Pencil, Plus, RefreshCw, Search, Table2, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Eye, Filter, KeyRound, Lock, Pencil, Plus, RefreshCw, Search, Table2, Trash2, X } from 'lucide-react';
 import { api, ENV_LABEL } from '../../api/client';
 import { useAuth } from '../../auth';
 import { Confirm, Modal, Spinner, useAction, useData } from '../../components/ui';
@@ -19,6 +19,29 @@ const writable = (c: Column) => c.generated === '' && c.identity !== 'a';
 const isView = (t: { kind: string }) => t.kind === 'v' || t.kind === 'm';
 const qualified = (t: { schema: string; name: string }) => (t.schema === 'public' ? t.name : `${t.schema}.${t.name}`);
 const nf = new Intl.NumberFormat('es-AR');
+
+// ───────── filtros por columna ─────────
+// Lo que se escribe en el filtro de una columna: texto = contiene; "=x" igual; "!=x" distinto; ">x" ">=x" "<x" "<=x" comparan
+// con el tipo de la columna (números, fechas); "^x" empieza con; "!x" no contiene; "null" vacío; "!null" con valor.
+export type FilterOp = 'contains' | 'not_contains' | 'starts' | 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'null' | 'not_null';
+export function parseFilter(text: string): { op: FilterOp; value?: string } | null {
+  const s = text.trim();
+  if (!s) return null;
+  if (/^(null|vac[ií]o)$/i.test(s)) return { op: 'null' };
+  if (/^!(null|vac[ií]o)$/i.test(s)) return { op: 'not_null' };
+  const m = /^(>=|<=|!=|<>|=|>|<|\^|!)(.*)$/.exec(s);
+  if (!m) return { op: 'contains', value: s };
+  const ops: Record<string, FilterOp> = { '>=': 'gte', '<=': 'lte', '!=': 'neq', '<>': 'neq', '=': 'eq', '>': 'gt', '<': 'lt', '^': 'starts', '!': 'not_contains' };
+  return { op: ops[m[1]], value: m[2].trim() };
+}
+const FILTER_HELP = 'Texto = contiene · =valor igual · !=valor distinto · >, >=, <, <= (números y fechas) · ^texto empieza con · !texto no contiene · null vacío · !null con valor';
+
+/** Valor que cambia sólo cuando se deja de escribir (para no consultar la base en cada tecla). */
+function useDebounced<T>(value: T, ms = 400): T {
+  const [v, setV] = useState(value);
+  useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
+  return v;
+}
 
 // ───────── presentación de valores según el tipo de la columna ─────────
 type Kind = 'int' | 'dec' | 'bool' | 'ts' | 'date' | 'json' | 'code' | 'text';
@@ -63,6 +86,16 @@ export default function DataPanel({ app, env }: TabProps) {
   const [filter, setFilter] = useState('');
   const [offset, setOffset] = useState(0);
   const [order, setOrder] = useState<{ col?: string; dir: 'asc' | 'desc' }>({ dir: 'asc' });
+  const [showFilters, setShowFilters] = useState(false);
+  const [colFilters, setColFilters] = useState<Record<string, string>>({});
+  const [rowSearch, setRowSearch] = useState('');
+  const fText = useDebounced(JSON.stringify(colFilters));
+  const sText = useDebounced(rowSearch);
+  const filtersParam = useMemo(() => {
+    const list = Object.entries(JSON.parse(fText) as Record<string, string>).map(([col, txt]) => ({ col, ...parseFilter(txt) })).filter((f) => f.op);
+    return list.length ? JSON.stringify(list) : undefined;
+  }, [fText]);
+  const nFilters = Object.values(colFilters).filter((v) => v.trim()).length;
   const [form, setForm] = useState<{ row: Row | null } | null>(null);
   const [del, setDel] = useState<Row | null>(null);
   const { run } = useAction();
@@ -71,11 +104,12 @@ export default function DataPanel({ app, env }: TabProps) {
   useEffect(() => { if (!sel && tables.data?.length) setSel(tables.data.find((t) => !isView(t)) ?? tables.data[0]); }, [tables.data, sel]);
 
   const page = useData<Page | null>(() => (sel
-    ? api(`/applications/${app.id}/database/rows`, { query: { ...q, schema: sel.schema, table: sel.name, limit: PAGE, offset, order: order.col, dir: order.dir } })
-    : Promise.resolve(null)), [app.id, env.name, sel?.schema, sel?.name, offset, order.col, order.dir]);
+    ? api(`/applications/${app.id}/database/rows`, { query: { ...q, schema: sel.schema, table: sel.name, limit: PAGE, offset, order: order.col, dir: order.dir, filters: filtersParam, search: sText.trim() || undefined } })
+    : Promise.resolve(null)), [app.id, env.name, sel?.schema, sel?.name, offset, order.col, order.dir, filtersParam, sText]);
+  useEffect(() => { setOffset(0); }, [filtersParam, sText]);
 
   const visible = useMemo(() => (tables.data ?? []).filter((t) => qualified(t).toLowerCase().includes(filter.trim().toLowerCase())), [tables.data, filter]);
-  const choose = (t: TableRef) => { setSel(t); setOffset(0); setOrder({ dir: 'asc' }); };
+  const choose = (t: TableRef) => { setSel(t); setOffset(0); setOrder({ dir: 'asc' }); setColFilters({}); setRowSearch(''); };
   const sortBy = (col: string) => { setOffset(0); setOrder((o) => ({ col, dir: o.col === col && o.dir === 'asc' ? 'desc' : 'asc' })); };
   const reloadAll = () => { void tables.reload(); void page.reload(); };
   const t = page.data && sel && page.data.table.name === sel.name && page.data.table.schema === sel.schema ? page.data.table : null;
@@ -124,9 +158,13 @@ export default function DataPanel({ app, env }: TabProps) {
           <section className="dp-main">
             <div className="dp-bar">
               <h4>{sel ? qualified(sel) : ''}</h4>
-              {t && <span className="badge">{nf.format(total)} {total === 1 ? 'registro' : 'registros'}</span>}
+              {t && <span className="badge">{nf.format(total)} {total === 1 ? 'registro' : 'registros'}{nFilters || sText.trim() ? ' (filtrados)' : ''}</span>}
               {t && !t.editable && <span className="badge warn"><Lock size={11} />Sólo lectura{isView(t) ? ' · vista' : ' · sin clave primaria'}</span>}
               <div className="right row" style={{ gap: 8 }}>
+                {t && <div className="dp-search-rows"><Search size={13} /><input className="input" placeholder="Buscar en los registros" value={rowSearch} onChange={(e) => setRowSearch(e.target.value)} /></div>}
+                {t && <button className={`btn sm ${showFilters || nFilters ? 'primary' : 'outline'}`} onClick={() => setShowFilters(!showFilters)} title={FILTER_HELP}>
+                  <Filter size={13} />Filtros{nFilters ? ` (${nFilters})` : ''}</button>}
+                {(nFilters > 0 || !!rowSearch) && <button className="btn sm ghost" onClick={() => { setColFilters({}); setRowSearch(''); }}><X size={13} />Limpiar</button>}
                 <button className="btn sm outline" onClick={reloadAll} title="Volver a leer los datos"><RefreshCw size={13} />Recargar</button>
                 {canEdit && t?.editable && <button className="btn sm primary" onClick={() => setForm({ row: null })}><Plus size={14} />Agregar registro</button>}
               </div>
@@ -152,7 +190,20 @@ export default function DataPanel({ app, env }: TabProps) {
                       })}
                       <th className="fill" />
                       {canEdit && t.editable && <th className="actions" />}
-                    </tr></thead>
+                    </tr>
+                    {showFilters && (
+                      <tr className="dp-filters">
+                        {t.columns.map((c) => (
+                          <th key={c.name}>
+                            <input className={`input ${colFilters[c.name]?.trim() ? 'on' : ''}`} value={colFilters[c.name] ?? ''} placeholder="filtrar…" title={FILTER_HELP}
+                              onChange={(e) => setColFilters({ ...colFilters, [c.name]: e.target.value })} />
+                          </th>
+                        ))}
+                        <th className="fill" />
+                        {canEdit && t.editable && <th className="actions" />}
+                      </tr>
+                    )}
+                    </thead>
                     <tbody>
                       {page.data!.rows.map((row, i) => (
                         <tr key={t.pk.length ? t.pk.map((k) => row[k]).join('|') : i}>
@@ -171,7 +222,7 @@ export default function DataPanel({ app, env }: TabProps) {
                       ))}
                     </tbody>
                   </table>
-                  {!page.data!.rows.length && <div className="dp-empty">La tabla está vacía.</div>}
+                  {!page.data!.rows.length && <div className="dp-empty">{nFilters || sText.trim() ? 'Ningún registro coincide con los filtros.' : 'La tabla está vacía.'}</div>}
                 </div>
                 <div className="dp-foot">
                   <span>{total ? `Mostrando ${nf.format(offset + 1)}–${nf.format(Math.min(offset + PAGE, total))} de ${nf.format(total)}` : 'Sin registros'}</span>
