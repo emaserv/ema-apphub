@@ -24,7 +24,7 @@ export default function UsersPage() {
         <div className="table-wrap" style={{ marginBottom: 20 }}><table className="table">
           <thead><tr><th>Nombre</th><th>Usuario</th><th>Email</th><th>Rol</th><th>Aplicaciones</th><th>Último acceso</th><th>Estado</th><th /></tr></thead>
           <tbody>{data.map((u) => (
-            <tr key={u.id}><td><b>{u.full_name}</b></td><td className="mono">{u.username}</td><td>{u.email}</td><td><span className="badge sky">{u.role_name}</span></td>
+            <tr key={u.id}><td><b>{u.full_name}</b></td><td className="mono">{u.username}</td><td>{u.email}{u.sso_linked && <span className="muted small" title="Ya entró con su cuenta de Microsoft. Cambiarle el email borra el vínculo."> · Microsoft</span>}</td><td><span className="badge sky">{u.role_name}</span></td>
               <td className="small">{appsLabel(u)}</td>
               <td className="small">{fmtDate(u.last_login_at)}</td><td>{u.active ? <span className="badge ok">Activo</span> : <span className="badge">Inactivo</span>}</td>
               <td><button className="btn ghost icon" onClick={() => setEdit(u)}><Pencil size={15} /></button></td></tr>

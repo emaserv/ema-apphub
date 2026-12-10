@@ -34,6 +34,9 @@ const routes: Route[] = [
   ['post', '/auth/logout', 'Auth', 'Cerrar sesión'],
   ['get', '/auth/me', 'Auth', 'Usuario actual y permisos'],
   ['post', '/auth/change-password', 'Auth', 'Cambiar contraseña'],
+  ['get', '/sso/status', 'Auth', 'Indica si está configurado el ingreso con Microsoft (Logto)'],
+  ['get', '/sso/login', 'Auth', 'Ingreso con Microsoft: redirige a Logto (URL de la tarjeta de EMA App Suite)'],
+  ['get', '/sso/callback', 'Auth', 'Vuelta desde Logto: crea la sesión y redirige a /'],
   ['get', '/users', 'Usuarios', 'Listar usuarios', 'users.manage'],
   ['post', '/users', 'Usuarios', 'Crear usuario', 'users.manage'],
   ['put', '/users/:uid', 'Usuarios', 'Modificar usuario / rol / reset de contraseña / aplicaciones (allApps, applicationIds)', 'users.manage'],
@@ -141,7 +144,7 @@ for (const [method, p, tag, summary, perm, body] of routes) {
     tags: [tag], summary, description: perm ? `Permiso requerido: \`${perm}\`` : undefined, parameters: params,
     ...(body ? { requestBody: { content: { 'application/json': { schema: body } } } } : {}),
     responses: { 200: { description: 'OK' }, 400: { description: 'Datos inválidos' }, 401: { description: 'No autenticado' }, 403: { description: 'Sin permiso / CSRF' }, 404: { description: 'No encontrado' }, 409: { description: 'Conflicto (puerto, dominio, versión)' } },
-    ...(p === '/auth/login' || p === '/health' || p.startsWith('/webhooks') ? { security: [] } : {}),
+    ...(p === '/auth/login' || p.startsWith('/sso/') || p === '/health' || p.startsWith('/webhooks') ? { security: [] } : {}),
   };
 }
 

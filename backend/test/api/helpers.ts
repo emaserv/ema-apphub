@@ -27,6 +27,9 @@ export async function start() {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
 }
 
+/** URL completa de la API (para pedidos que no pasan por api(), p. ej. sin seguir redirecciones). */
+export const apiUrl = (path: string) => base + path;
+
 export async function stop() {
   await new Promise((resolve) => server.close(resolve));
   await pool.end();

@@ -46,6 +46,7 @@ sudo nano /opt/ema-apphub/.env
 | `TERMINAL_ENABLED` | `true` o `false` según se quiera permitir la terminal web | igual |
 | `DEFAULT_MEMORY_LIMIT_MB` | memoria máxima de cada ambiente nuevo (`512`); subirla si las apps suelen necesitar más | igual |
 | `DISK_ALERT_PERCENT` | % de uso del disco de `DATA_DIR` a partir del cual avisa (`85`) | igual |
+| `OIDC_*` | opcional: ingreso con Microsoft desde EMA App Suite (ver *Ingreso con Microsoft* más abajo) | vacío |
 
 > **Disco:** las imágenes Docker se guardan en `/var/lib/docker` y los datos de AppHub en `DATA_DIR`. El aviso de disco mide el disco de
 > `DATA_DIR`; si `/var/lib/docker` está en otro disco, controlarlo por fuera. La limpieza automática de imágenes viejas funciona igual.
@@ -75,6 +76,28 @@ sudo ./scripts/install.sh
 ```
 
 La segunda ejecución construye las imágenes (puede tardar 5–10 minutos la primera vez), levanta todo y espera a que la API responda. Si el `.env` todavía tiene valores `CAMBIAR_…`, se detiene y dice cuáles.
+
+### 2.4 Ingreso con Microsoft desde EMA App Suite (opcional)
+
+Con esto, la tarjeta de AppHub en la suite deja a la persona adentro sin pedir contraseña (Microsoft → Logto → AppHub).
+El usuario y contraseña de AppHub siguen funcionando igual.
+
+1. En la consola de Logto (`https://192.168.10.26:3002`) crear la aplicación **EMA AppHub** de tipo *Traditional web*, con
+   Redirect URI `https://apphub.emaservicios.com.ar/api/sso/callback` y Post sign-out redirect URI `https://apphub.emaservicios.com.ar`.
+2. Agregar al `.env`:
+   ```
+   OIDC_DISCOVERY_URL=https://192.168.10.26:3001/oidc/.well-known/openid-configuration
+   OIDC_CLIENT_ID=<App ID de Logto>
+   OIDC_CLIENT_SECRET=<App secret de Logto>
+   OIDC_REDIRECT_URI=https://apphub.emaservicios.com.ar/api/sso/callback
+   ```
+   El certificado de Logto lo firma la "EMA Sandbox CA", que ya viene en la imagen (`backend/certs/ema-sandbox-ca.pem`).
+3. `docker compose up -d backend` (relee el `.env`). La pantalla de login muestra **Ingresar con Microsoft**.
+4. En la suite, la URL de producción de la tarjeta es `https://apphub.emaservicios.com.ar/api/sso/login`.
+
+Sólo entran quienes ya tienen usuario **activo** en AppHub con el mismo email que su cuenta de Microsoft (`@emaservicios.com.ar`);
+si no, vuelven al login con el mensaje de que no tienen alta. El primer ingreso vincula al usuario con su cuenta de Microsoft
+(en *Usuarios* aparece "· Microsoft" junto al email); cambiarle el email borra ese vínculo.
 
 ## 3. Verificación
 
