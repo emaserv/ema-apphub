@@ -11,6 +11,7 @@ import { authenticate } from './middleware/auth';
 import { openapi } from './openapi';
 import applications from './routes/applications';
 import { privateAuth, publicAuth } from './routes/auth';
+import { logtoAuth } from './routes/logto';
 import data from './routes/data';
 import notifications from './routes/notifications';
 import operations from './routes/operations';
@@ -41,6 +42,7 @@ export function createApp() {
   app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(openapi, { customSiteTitle: 'EMA AppHub API' }));
   app.get('/api/openapi.json', (_req, res) => res.json(openapi));
   app.use('/api', publicAuth);
+  app.use('/api', logtoAuth);
   app.use('/api', webhooks);
 
   // privados

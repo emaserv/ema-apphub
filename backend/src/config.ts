@@ -63,6 +63,17 @@ export const config = {
   mcpInternalKey: (process.env.MCP_INTERNAL_KEY || '').trim(),
   /** Dirección pública con la que se arma el conector de cada usuario (…/mcp/<token>). Vacía = la misma de APPS_PATH_BASE_URL. */
   mcpPublicUrl: (process.env.MCP_PUBLIC_URL || '').trim().replace(/\/+$/, ''),
+
+  /** Inicio de sesión con Logto (Pulpo Auth). Sin ENDPOINT/APP_ID/APP_SECRET queda deshabilitado. */
+  logto: {
+    endpoint: (process.env.LOGTO_ENDPOINT || '').trim().replace(/\/+$/, ''),
+    appId: (process.env.LOGTO_APP_ID || '').trim(),
+    appSecret: (process.env.LOGTO_APP_SECRET || '').trim(),
+    /** Opcional: fija la dirección pública para armar el redirect URI. Vacía = la del dominio por el que entró el usuario. */
+    redirectBase: (process.env.LOGTO_REDIRECT_BASE || '').trim().replace(/\/+$/, ''),
+    buttonLabel: process.env.LOGTO_BUTTON_LABEL || 'Ingresar con Pulpo Auth',
+    allowUnverified: bool(process.env.LOGTO_ALLOW_UNVERIFIED_EMAIL, false),
+  },
 };
 
 export const paths = {

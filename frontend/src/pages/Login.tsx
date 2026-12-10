@@ -1,14 +1,25 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { LogIn, MapPin } from 'lucide-react';
+import { KeyRound, LogIn, MapPin } from 'lucide-react';
 import { api } from '../api/client';
 import { useAuth } from '../auth';
 import Logo from '../components/Logo';
 
+const LOGTO_ERRORS: Record<string, string> = {
+  no_user: 'Tu cuenta de Pulpo Auth no tiene un usuario con ese email en la plataforma. Pedile a un administrador que lo dé de alta.',
+  unverified: 'El email de tu cuenta de Pulpo Auth no está verificado.',
+  no_email: 'Tu cuenta de Pulpo Auth no tiene email.',
+  denied: 'Se canceló el inicio de sesión con Pulpo Auth.',
+  disabled: 'El inicio de sesión con Pulpo Auth no está habilitado.',
+};
+
 export default function Login() {
+  const [logto, setLogto] = useState<{ enabled: boolean; label: string } | null>(null);
+  useEffect(() => { api<{ enabled: boolean; label: string }>('/auth/logto/config').then(setLogto).catch(() => undefined); }, []);
+  const logtoErr = new URLSearchParams(location.search).get('logto_error');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(logtoErr ? (LOGTO_ERRORS[logtoErr] ?? 'No se pudo iniciar sesión con Pulpo Auth. Probá de nuevo.') : null);
   const [busy, setBusy] = useState(false);
   const { refresh } = useAuth();
   const nav = useNavigate();
@@ -45,6 +56,10 @@ export default function Login() {
           <label className="field">Usuario o email<input className="input" autoFocus autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required /></label>
           <label className="field">Contraseña<input className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
           <button className="btn primary" disabled={busy} style={{ padding: '11px 18px' }}>{busy ? <span className="spinner" /> : <LogIn size={16} />}INGRESAR</button>
+          {logto?.enabled && <>
+            <div className="muted small" style={{ textAlign: 'center' }}>o</div>
+            <a className="btn" href="/api/auth/logto/start" style={{ padding: '11px 18px', justifyContent: 'center' }}><KeyRound size={16} />{logto.label}</a>
+          </>}
           <p className="muted small" style={{ textAlign: 'center' }}>© {new Date().getFullYear()} EMA Servicios S.A.</p>
         </form>
       </section>
